@@ -56,6 +56,9 @@ milestones in `ROADMAP.md`.
 - TTS/audio and the 4-option reply generator are stubs for a later increment.
 - Default `Auto` mode now uses the sidecar + Qwen2.5-7B on GPU when present,
   else falls back through Phi-4-mini to authored barks.
+- Published on GitHub (private): `https://github.com/Tri-Veca/simulacrum`. The
+  initial commit carries all work through v0.4; `models/` and `target/` are
+  gitignored, and the repo is dual-licensed MIT/Apache-2.0.
 
 ### Status: undecided
 
