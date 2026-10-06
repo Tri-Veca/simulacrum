@@ -4,6 +4,7 @@ version = "0.2.0"
 edition = "2021"
 description = "A cozy, reactive life simulation built with Rust and Bevy."
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tri-Veca/simulacrum"
 
 [dependencies]
 bevy = "0.12"
