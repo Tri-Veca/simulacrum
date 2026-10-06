@@ -1,0 +1,167 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/), and versions map to the
+milestones in `ROADMAP.md`.
+
+## [Unreleased] — v0.4 Dialogue (status: undecided)
+
+### Added
+
+- **Dialogue harness v1.0** (`docs/systems/dialogue-harness.md`): voice-only
+  prompt contract with a Prime Directive, tier-scaled context, character-kind
+  branching, tone mapping, windowed conversation memory, and breath-sized
+  output constraints.
+- **Breath-sized speech model**: responses are split into bubbles (~20–60 chars,
+  hard cap 80, 1 line per beat) and reveal one bubble at a time with natural
+  pauses (sentence 0.4s, clause 0.25s, thought-shift 0.7s, between-bubble 0.6s).
+- **Tier ladder**: Seed/Teaser/Thread/Arc budgets (80/140/220/320 chars) and
+  turn caps (1/2/3/4); caricatures always stay shallow and capped at 80.
+- **Windowed conversations** (`dialogue/conversation.rs`): clicking the same
+  bean continues a short conversation (recent beats fed back as memory); a depth
+  change or clicking elsewhere starts a fresh window; no cross-session
+  persistence yet.
+- Extended `BarkRequest` (depth, speaker kind, tone register, turn position,
+  memory beats) and `BarkResponse` (bubbles); tier-aware prompt dispatch in
+  `provider.rs` for `(depth × kind × trigger × tone)` across the `BarkProvider`
+  trait.
+- Dev hotkeys (debug builds): `F4` placement, `F5` depth override,
+  `F6` kind override, `F7` sends a `TierChanged` bark for the selected bean.
+- Local LLM sidecar (`SidecarProvider`): spawns llama.cpp `llama-server`,
+  health-checks it, requests completions over localhost on a worker thread
+  (inference never blocks a frame), with authored-bark fallback and child
+  cleanup on exit. `ModelConfig` env overrides
+  (`SIMULACRUM_LLM_MODE/_LLAMA_SERVER/_LLM_MODEL/_LLM_PORT/_LLM_CHAT`).
+- Packaging decision (Phi-4-mini bundled, Qwen3.5-4B optional DLC) captured in
+  ADR 0004.
+- **Player conversation input**: select a bean, click **Talk**, and type a
+  message (Enter or Send). Messages feed a windowed, player-driven conversation
+  whose depth escalates with turns; the character replies and then waits
+  (autonomy — it does not keep talking on its own). Esc closes the field.
+- Subtitles now hold ~10s, or dismiss on left-click.
+- Built-in session logging to `target/session.log` (fresh per run) with
+  `bark [Depth] Name: [...]` lines.
+- **Stub:** `suggest_player_replies` — future 4 contextually generated reply
+  options (needs the player creator); returns empty for now.
+- **Model upgrade for testing:** default voice is now **Qwen2.5-7B-Instruct**
+  (Apache 2.0) running on the GPU through the CUDA `llama-server` build
+  (`-ngl 99`). Switched the sidecar to the OpenAI-style chat endpoint with
+  `--jinja` and a split system/user prompt; Qwen3-8B was evaluated but rejected
+  (thinking-mode CoT leaked into speech), and this fixed Phi-4-mini's prompt
+  echo and narration leakage. Phi-4-mini remains available as the CPU/offline
+  fallback baseline.
+
+### Notes
+
+- TTS/audio and the 4-option reply generator are stubs for a later increment.
+- Default `Auto` mode now uses the sidecar + Qwen2.5-7B on GPU when present,
+  else falls back through Phi-4-mini to authored barks.
+
+### Status: undecided
+
+v0.4 work is paused. The dialogue harness, player chat, breath-sized speech,
+GPU model (Qwen2.5-7B), and session logging are working and verified; worthwhile
+**next iterations were proposed but not started**: (1) a short-sentence preference
+rule to reduce staccato fragments, (2) monotonic depth (once Arc, stays Arc), and
+(3) cross-character "world memory" so the town gossips on its own. The v0.4
+milestone is deliberately **not marked complete or abandoned** — treat the scope
+above as a working snapshot pending the developer's next directive. See
+`docs/systems/dialogue-harness.md`, `docs/systems/dialogue.md`, and
+`docs/decisions/0004-llm-model-choice.md`.
+
+### Verified
+
+- `cargo check` clean; 54 unit tests pass; `cargo build` succeeds.
+- Live session with Qwen2.5-7B + chat endpoint produced clean, in-character,
+  empathetic replies to player messages with no thinking tokens, no narration,
+  and no meta leakage.
+
+## [v0.3.0] — 2026-10-05 — Narrative
+
+### Added
+
+- Narrative story seeds (`src/narrative/storylet.rs`): every character gets a
+  want / obstacle / secret plus links to other characters, generated from
+  `data/storylets/seeds.json` (validated with a clear error, no fallback).
+- Interest system (`interest.rs`): Seed → Teaser → Thread → FullArc tiers with
+  hysteresis, driven by player familiarity and simulation story pressure, spread
+  along story links, and decayed over simulation ticks.
+- Situation assessment (`situation.rs`): converts stress, joy, and mood into a
+  0–1 story-pressure score that feeds interest.
+- Director (`director.rs`): caps the number of active threads, opens new threads
+  by interest, and resolves dropped threads offscreen.
+- Presentation: an on-screen event log plus world-anchored nameplates above
+  every bean (name + interest tier), and left-click selection of a bean via
+  screen-space picking.
+- A selected-character panel showing core stats, background systems,
+  mood/goal/MBTI, interest, and the character's story seed.
+- `simulation::relationships::connections` accessor for the social graph.
+
+### Notes
+
+- Narrative reads simulation state and owns only its own interest/director
+  bookkeeping; it never mutates authoritative state.
+- No dialogue or LLM work yet (that is v0.4).
+
+### Verified
+
+- `cargo check` clean; 26 unit tests pass; `cargo build` succeeds; the app runs
+  and narrative events fire (Seed → Teaser, then Thread).
+
+## [v0.2.0] — 2026-10-05 — Character & Simulation Core
+
+### Added
+
+- Character data model in `src/characters/`: six locked core stats, Health,
+  background systems (Joy/Career/Stress/Relationships), Life Tier (S–F ±),
+  Mood/Goal enums, and a Myers-Briggs personality type.
+- Data-driven generation content under `data/characters/`: profile ranges and
+  the caricature ratio (`generation.json`), first/last name pools (`names.json`),
+  and five caricature templates (`caricatures.json`). Content is parsed with
+  serde, validated, and loaded at startup — a load failure is a clear error with
+  no hard-coded fallback (ADR 0003).
+- Rule-based character generation (`generation.rs`): a balanced player, nuanced
+  NPCs, and 25% shallow caricatures built from data templates. Names are
+  assembled from the loaded name pools; no individual character is hard-coded.
+- Authoritative simulation: a `GameTime` tick clock, a needs drift loop, a
+  pairwise relationship graph with decay, and a rule-based action system
+  (Rest/Work/Exercise/Socialize) that resolves into needs and affinity changes.
+- The simulation now spawns the character population; presentation attaches
+  capsule visuals to those entities, and the debug HUD reports beans + tick.
+
+### Notes
+
+- All relationship and action effects stay inside `src/simulation/`.
+- Needs formulas, action effects, and relationship rules deliberately remain in
+  code; only generation content is data-driven for now.
+
+### Verified
+
+- `cargo check` clean; 19 unit tests pass; `cargo build` succeeds; the app runs
+  without panicking.
+
+## [v0.1.0] — 2026-10-05 — Greybox Foundation
+
+### Added
+
+- Full module structure from `docs/CODEBASE_SCAFFOLDING.md`: `simulation`,
+  `characters`, `narrative`, `dialogue`, `infrastructure`, and `presentation`,
+  with `main.rs` / `lib.rs` / `app.rs` entry chain and correct `mod.rs`
+  declarations.
+- Greybox scene: flat ground, four box walls, and eight random capsule "bean"
+  characters.
+- Free third-person camera (WASD + Space/Ctrl, Shift to sprint, hold right mouse
+  to look).
+- Debug overlay showing the live bean count.
+- `data/`, `assets/`, and `tests/` directory scaffolding.
+
+### Notes
+
+- Pinned Bevy 0.12.1; toolchain updated to stable Rust 1.99.0 to support current
+  crate resolution.
+- No simulation, narrative, dialogue, or LLM code (out of v0.1 scope).
+
+### Verified
+
+- `cargo check` clean (no warnings); `cargo build` succeeds.
+- Binary launches, renders on Vulkan, and runs without panicking.

@@ -1,0 +1,15 @@
+{
+  "caricature_ratio": 0.25,
+  "player": {
+    "core_min": 4,
+    "core_max": 7,
+    "background_min": 2.0,
+    "background_max": 4.0
+  },
+  "npc": {
+    "core_min": 1,
+    "core_max": 10,
+    "background_min": 0.0,
+    "background_max": 5.0
+  }
+}

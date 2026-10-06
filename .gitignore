@@ -1,0 +1,13 @@
+# Rust / Cargo
+/target
+**/*.rs.bk
+
+# Local LLM sidecar binaries and model weights (multi-GB)
+/models
+
+# Bevy
+/assets/**/*.meta
+
+# OS
+.DS_Store
+Thumbs.db

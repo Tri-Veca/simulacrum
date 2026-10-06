@@ -1,0 +1,5 @@
+- Simulation is the single source of truth.
+- LLM can never mutate authoritative state.
+- Prefer data over code.
+- Stay strictly inside the current version’s scope.
+- After every meaningful change, ensure `cargo check` and `cargo run` still work.

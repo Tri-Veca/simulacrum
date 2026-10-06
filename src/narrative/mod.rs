@@ -1,0 +1,42 @@
+//! Which authored narrative possibilities become relevant based on sim state and
+//! player interest.
+//!
+//! Narrative reads authoritative state and owns its own bookkeeping (interest
+//! and the director). It never mutates simulation state.
+
+pub mod director;
+pub mod interest;
+pub mod situation;
+pub mod storylet;
+
+use bevy::prelude::*;
+
+use crate::narrative::director::Director;
+use crate::narrative::interest::{InterestMap, InterestRules};
+
+/// A notable narrative occurrence, surfaced to presentation (e.g. event log).
+#[derive(Event, Debug, Clone)]
+pub struct NarrativeEvent {
+    pub text: String,
+}
+
+/// Owns narrative bookkeeping and derives story focus from simulation state.
+pub struct NarrativePlugin;
+
+impl Plugin for NarrativePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_event::<NarrativeEvent>()
+            .insert_resource(storylet::load_storylet_templates())
+            .init_resource::<InterestMap>()
+            .init_resource::<InterestRules>()
+            .init_resource::<director::DirectorSettings>()
+            .init_resource::<Director>()
+            .add_systems(PostStartup, storylet::generate_story_seeds)
+            .add_systems(
+                Update,
+                (interest::update_interest, director::update_director)
+                    .chain()
+                    .after(crate::simulation::relationships::update_relationships),
+            );
+    }
+}

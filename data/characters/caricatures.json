@@ -1,0 +1,37 @@
+[
+  {
+    "id": "genius",
+    "high": ["intelligence"],
+    "low": ["maturity", "likability"],
+    "mood": "Serious",
+    "goal": "Fame"
+  },
+  {
+    "id": "villain",
+    "high": ["agency", "cool"],
+    "low": ["likability"],
+    "mood": "Aggressive",
+    "goal": "Revenge"
+  },
+  {
+    "id": "clown",
+    "high": ["quirky"],
+    "low": ["maturity"],
+    "mood": "Playful",
+    "goal": "BetterRelationships"
+  },
+  {
+    "id": "brooder",
+    "high": ["intelligence"],
+    "low": ["quirky", "cool"],
+    "mood": "Brooding",
+    "goal": "HigherPayingJob"
+  },
+  {
+    "id": "socialite",
+    "high": ["likability", "cool"],
+    "low": ["agency"],
+    "mood": "Joyful",
+    "goal": "BetterRelationships"
+  }
+]
