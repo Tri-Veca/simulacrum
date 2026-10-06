@@ -78,6 +78,9 @@ pub struct BarkFacts {
     pub want: Option<String>,
     pub obstacle: Option<String>,
     pub secret: Option<String>,
+    /// Names of story links the character may reference in speech, including
+    /// unspawned residents. These are intentional gossip hooks.
+    pub links: Vec<String>,
 }
 
 /// A bounded request for one conversational response (one or more bubbles).

@@ -81,9 +81,7 @@ impl ModelConfig {
         match self.mode {
             LlmMode::Sidecar => true,
             LlmMode::Templates => false,
-            LlmMode::Auto => {
-                self.llama_server_path.is_file() && self.model_path.is_file()
-            }
+            LlmMode::Auto => self.llama_server_path.is_file() && self.model_path.is_file(),
         }
     }
 

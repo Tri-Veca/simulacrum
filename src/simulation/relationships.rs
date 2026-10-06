@@ -44,7 +44,10 @@ impl Relationships {
 
     /// Returns the relationship between two characters, defaulting to neutral.
     pub fn get(&self, a: u32, b: u32) -> Relationship {
-        self.links.get(&Self::key(a, b)).copied().unwrap_or_default()
+        self.links
+            .get(&Self::key(a, b))
+            .copied()
+            .unwrap_or_default()
     }
 
     fn entry(&mut self, a: u32, b: u32) -> &mut Relationship {
@@ -93,8 +96,7 @@ impl Relationships {
     pub fn decay_all(&mut self, affinity_decay: f32, familiarity_decay: f32, ticks: u32) {
         let steps = ticks as f32;
         for relationship in self.links.values_mut() {
-            relationship.affinity =
-                move_toward(relationship.affinity, 0.0, affinity_decay * steps);
+            relationship.affinity = move_toward(relationship.affinity, 0.0, affinity_decay * steps);
             relationship.familiarity =
                 (relationship.familiarity - familiarity_decay * steps).max(0.0);
         }

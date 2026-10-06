@@ -11,15 +11,21 @@ use std::sync::Mutex;
 use bevy::prelude::*;
 
 use crate::characters::character::Character;
-use crate::dialogue::conversation::Conversations;
 use crate::dialogue::context;
+use crate::dialogue::conversation::Conversations;
 use crate::infrastructure::llm::provider::select_bark_provider;
 use crate::infrastructure::llm::request::{
     BarkKind, BarkRequest, ConversationBeat, DepthLevel, SpeakerKind,
 };
 use crate::infrastructure::llm::ModelConfig;
-use crate::narrative::interest::InterestMap;
+use crate::narrative::interest::{InterestMap, InterestSignal};
 use crate::narrative::storylet::Storylet;
+
+/// Interest added when a character mentions an unspawned story link by name.
+///
+/// Below a direct player interaction but above passive decay, so repeated
+/// gossip accumulates toward the spawn threshold.
+pub const UNSPAWNED_MENTION_WEIGHT: f32 = 0.3;
 
 /// Runtime dialogue configuration.
 #[derive(Resource, Debug, Clone)]
@@ -41,7 +47,7 @@ impl Default for DialogueSettings {
             subtitles_enabled: true,
             speaking_rate_chars_per_sec: 15.0,
             bubble_char_cap: 80,
-            conversation_memory_beats: 2,
+            conversation_memory_beats: 6,
             voice_enabled: false,
         }
     }
@@ -207,7 +213,7 @@ pub fn emit_barks_on_request(
 
         *seed = seed.wrapping_add(1);
 
-        let depth = overrides
+        let base_depth = overrides
             .depth
             .unwrap_or_else(|| context::depth_for(interests.tier(character.id)));
         let kind_of_character = overrides
@@ -215,13 +221,19 @@ pub fn emit_barks_on_request(
             .unwrap_or_else(|| context::speaker_kind_for(character.kind));
 
         let conversation =
-            conversations.get_or_init(character.id, depth, character.name.clone());
+            conversations.get_or_init(character.id, base_depth, character.name.clone());
         if conversation.is_at_cap() {
             conversation.reset();
         }
+        let depth = if conversation.has_reached_arc() {
+            DepthLevel::Arc
+        } else {
+            base_depth
+        };
         let turn_index = conversation.turn_index();
         let turn_cap = conversation.depth.max_lines() as u16;
-        let memory = conversation.memory_beats(settings.conversation_memory_beats);
+        let memory_limit = settings.conversation_memory_beats.min(depth.max_lines());
+        let memory = conversation.memory_beats(memory_limit);
 
         let bark_request = context::build_bark_request(
             character,
@@ -281,9 +293,14 @@ pub fn emit_player_barks(
         conversation.push_player(message.text.clone());
 
         let turn_index = conversation.turn_index();
-        let depth = context::player_depth(base_depth, turn_index);
+        let depth = if conversation.has_reached_arc() {
+            DepthLevel::Arc
+        } else {
+            context::player_depth(base_depth, turn_index)
+        };
         let turn_cap = depth.max_lines() as u16;
-        let memory = conversation.memory_beats(settings.conversation_memory_beats);
+        let memory_limit = settings.conversation_memory_beats.min(depth.max_lines());
+        let memory = conversation.memory_beats(memory_limit);
 
         let bark_request = context::build_bark_request(
             character,
@@ -332,6 +349,9 @@ pub fn collect_emitted_barks(
         crate::infrastructure::logging::log_to_session(&line);
 
         if let Some(conversation) = conversations.get_mut(result.speaker_id) {
+            if result.depth == DepthLevel::Arc {
+                conversation.mark_arc();
+            }
             conversation.push_response(&result.bubbles);
         }
 
@@ -341,6 +361,79 @@ pub fn collect_emitted_barks(
             bubbles: result.bubbles,
         });
     }
+}
+
+/// Turns gossip about an unspawned story link into a player-interest signal.
+///
+/// After a character speaks, any name from their story links that is not a live
+/// spawned entity is flagged to the narrative interest system, so sustained
+/// pursuit of that name builds pressure toward spawning them.
+pub fn signal_unspawned_mentions(
+    mut emitted: EventReader<BarkEmitted>,
+    characters: Query<&Character>,
+    storylets: Query<(&Character, &Storylet)>,
+    mut signals: EventWriter<InterestSignal>,
+) {
+    for event in emitted.read() {
+        let Some((_, storylet)) = storylets
+            .iter()
+            .find(|(character, _)| character.id == event.speaker_id)
+        else {
+            continue;
+        };
+
+        for (link_id, name) in &storylet.latent_links {
+            // Only unspawned references count; a live entity is already known.
+            if characters.iter().any(|character| character.id == *link_id) {
+                continue;
+            }
+            if event
+                .bubbles
+                .iter()
+                .any(|bubble| mentions_name(bubble, name))
+            {
+                signals.send(InterestSignal {
+                    id: *link_id,
+                    weight: UNSPAWNED_MENTION_WEIGHT,
+                });
+            }
+        }
+    }
+}
+
+/// Whether `bubble` mentions `name` (full name or first name as a whole word).
+fn mentions_name(bubble: &str, name: &str) -> bool {
+    let bubble = bubble.to_lowercase();
+    let name = name.to_lowercase();
+    if bubble.contains(&name) {
+        return true;
+    }
+    match name.split_whitespace().next() {
+        Some(first) if first.chars().count() >= 3 => contains_word(&bubble, first),
+        _ => false,
+    }
+}
+
+/// Whole-word substring test (ASCII alphanumeric word boundaries).
+fn contains_word(haystack: &str, needle: &str) -> bool {
+    let mut start = 0;
+    while let Some(index) = haystack[start..].find(needle) {
+        let absolute = start + index;
+        let before_ok = !haystack[..absolute]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric());
+        let end = absolute + needle.len();
+        let after_ok = !haystack[end..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+        start = absolute + needle.len();
+    }
+    false
 }
 
 #[cfg(test)]
@@ -417,17 +510,13 @@ mod tests {
             .add_event::<BarkEmitted>()
             .add_systems(
                 Update,
-                (
-                    emit_barks_on_request,
-                    collect_emitted_barks,
-                    count_emitted,
-                )
-                    .chain(),
+                (emit_barks_on_request, collect_emitted_barks, count_emitted).chain(),
             );
 
         let mut rng = StdRng::seed_from_u64(1);
         let character = generate_player(0, &mut rng, &test_rules());
-        app.world.insert_resource(crate::narrative::interest::InterestMap::default());
+        app.world
+            .insert_resource(crate::narrative::interest::InterestMap::default());
         app.world.spawn((
             character,
             Storylet {
@@ -435,6 +524,7 @@ mod tests {
                 obstacle: "a secret debt".to_string(),
                 secret: "a hidden rival".to_string(),
                 links: Vec::new(),
+                latent_links: Vec::new(),
             },
         ));
 
@@ -477,6 +567,7 @@ mod tests {
                 obstacle: "a secret debt".to_string(),
                 secret: "a hidden rival".to_string(),
                 links: Vec::new(),
+                latent_links: Vec::new(),
             },
         ));
 
@@ -496,5 +587,63 @@ mod tests {
         let conversation = conversations.get(0).expect("conversation should exist");
         let beats = conversation.memory_beats(6);
         assert!(beats.iter().any(|beat| beat.speaker == "Player"));
+    }
+
+    #[derive(Resource, Default)]
+    struct SignalCount(usize);
+
+    fn count_signals(mut events: EventReader<InterestSignal>, mut count: ResMut<SignalCount>) {
+        for _ in events.read() {
+            count.0 += 1;
+        }
+    }
+
+    #[test]
+    fn mentions_name_matches_full_or_first_name() {
+        assert!(mentions_name(
+            "You should meet Eleanor Vale.",
+            "Eleanor Vale"
+        ));
+        assert!(mentions_name("Eleanor is trouble.", "Eleanor Vale"));
+        assert!(!mentions_name(
+            "That's elementary, my dear.",
+            "Eleanor Vale"
+        ));
+        assert!(!mentions_name("Elena is here.", "Eleanor Vale"));
+    }
+
+    #[test]
+    fn mentioning_an_unspawned_link_emits_an_interest_signal() {
+        let mut app = App::new();
+        app.add_event::<BarkEmitted>()
+            .add_event::<InterestSignal>()
+            .init_resource::<SignalCount>()
+            .add_systems(Update, (signal_unspawned_mentions, count_signals).chain());
+
+        let mut rng = StdRng::seed_from_u64(1);
+        let character = generate_player(0, &mut rng, &test_rules());
+        let speaker_id = character.id;
+        app.world.spawn((
+            character,
+            Storylet {
+                want: "a quiet life".to_string(),
+                obstacle: "a secret debt".to_string(),
+                secret: "a hidden rival".to_string(),
+                links: Vec::new(),
+                latent_links: vec![(
+                    crate::narrative::storylet::LATENT_ID_BASE,
+                    "Eleanor Vale".to_string(),
+                )],
+            },
+        ));
+
+        app.world.send_event(BarkEmitted {
+            speaker_id,
+            speaker_name: "Test".to_string(),
+            bubbles: vec!["You should talk to Eleanor Vale.".to_string()],
+        });
+        app.update();
+
+        assert_eq!(app.world.resource::<SignalCount>().0, 1);
     }
 }

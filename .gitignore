@@ -5,6 +5,9 @@
 # Local LLM sidecar binaries and model weights (multi-GB)
 /models
 
+# Per-session tuning logs (not source)
+/logs
+
 # Bevy
 /assets/**/*.meta
 

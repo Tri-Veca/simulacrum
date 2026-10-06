@@ -10,6 +10,7 @@ use bevy::prelude::*;
 
 use crate::characters::character::Character;
 use crate::narrative::interest::{InterestMap, InterestTier};
+use crate::narrative::storylet::Storylet;
 use crate::narrative::NarrativeEvent;
 
 /// Director pacing settings.
@@ -38,13 +39,20 @@ pub fn update_director(
     settings: Res<DirectorSettings>,
     interests: Res<InterestMap>,
     characters: Query<&Character>,
+    storylets: Query<&Storylet>,
     mut director: ResMut<Director>,
     mut events: EventWriter<NarrativeEvent>,
 ) {
-    let names: HashMap<u32, &str> = characters
+    let mut names: HashMap<u32, &str> = characters
         .iter()
         .map(|character| (character.id, character.name.as_str()))
         .collect();
+    // Latent (unspawned) residents can carry interest; name them for events.
+    for storylet in storylets.iter() {
+        for (id, name) in &storylet.latent_links {
+            names.entry(*id).or_insert(name.as_str());
+        }
+    }
 
     let mut candidates: Vec<(u32, f32)> = interests
         .iter()

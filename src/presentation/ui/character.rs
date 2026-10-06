@@ -110,9 +110,7 @@ pub fn select_character_on_click(
 
     let mut best: Option<(f32, u32)> = None;
     for (character, transform) in &beans {
-        if let Some(screen) =
-            camera.world_to_viewport(camera_transform, transform.translation())
-        {
+        if let Some(screen) = camera.world_to_viewport(camera_transform, transform.translation()) {
             let distance = screen.distance(cursor);
             if distance <= CLICK_RADIUS && best.map_or(true, |(d, _)| distance < d) {
                 best = Some((distance, character.id));
@@ -142,9 +140,7 @@ pub fn update_nameplates(
 
     let mut positions: HashMap<u32, (Vec2, &str)> = HashMap::new();
     for (character, transform) in &beans {
-        if let Some(screen) =
-            camera.world_to_viewport(camera_transform, transform.translation())
-        {
+        if let Some(screen) = camera.world_to_viewport(camera_transform, transform.translation()) {
             positions.insert(character.id, (screen, character.name.as_str()));
         }
     }
@@ -245,8 +241,7 @@ fn describe(character: &Character, storylet: Option<&Storylet>, interest: Intere
             if storylet.links.is_empty() {
                 output.push_str("Links: none");
             } else {
-                let links: Vec<String> =
-                    storylet.links.iter().map(|id| format!("#{id}")).collect();
+                let links: Vec<String> = storylet.links.iter().map(|id| format!("#{id}")).collect();
                 output.push_str(&format!("Links: {}", links.join(", ")));
             }
         }

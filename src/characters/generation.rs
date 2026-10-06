@@ -210,7 +210,10 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Generatio
         .map_err(|err| error(format!("failed to parse {}: {err}", path.display())))
 }
 
-fn validated_profile(name: &str, raw: RawProfile) -> Result<GenerationProfile, GenerationDataError> {
+fn validated_profile(
+    name: &str,
+    raw: RawProfile,
+) -> Result<GenerationProfile, GenerationDataError> {
     if raw.core_min > raw.core_max {
         return Err(error(format!(
             "generation.json: {name}.core_min must be <= core_max"
@@ -415,11 +418,7 @@ fn generate_nuanced(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Cha
     }
 }
 
-fn profile_core_values(
-    rng: &mut impl Rng,
-    profile: &GenerationProfile,
-    balanced: bool,
-) -> [u8; 6] {
+fn profile_core_values(rng: &mut impl Rng, profile: &GenerationProfile, balanced: bool) -> [u8; 6] {
     let mut values = [0; 6];
     for value in &mut values {
         *value = if balanced {
@@ -545,6 +544,9 @@ mod tests {
             .filter(|_| generate_npc(1, &mut rng, &rules).kind == CharacterKind::Caricature)
             .count();
         let observed = caricatures as f32 / total as f32;
-        assert!((observed - ratio).abs() < 0.05, "observed ratio was {observed}");
+        assert!(
+            (observed - ratio).abs() < 0.05,
+            "observed ratio was {observed}"
+        );
     }
 }

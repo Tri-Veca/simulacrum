@@ -155,6 +155,24 @@ impl InterestMap {
     }
 }
 
+/// A player-interest signal derived from dialogue, such as gossip about an
+/// unspawned story link. Adds to the referenced character's interest score.
+#[derive(Event, Debug, Clone)]
+pub struct InterestSignal {
+    pub id: u32,
+    pub weight: f32,
+}
+
+/// Applies incoming interest signals to the interest map.
+pub fn apply_interest_signals(
+    mut signals: EventReader<InterestSignal>,
+    mut interests: ResMut<InterestMap>,
+) {
+    for signal in signals.read() {
+        interests.adjust(signal.id, signal.weight);
+    }
+}
+
 /// Advances interest by the elapsed ticks: decay, growth, spread, then tiers.
 #[allow(clippy::too_many_arguments)]
 pub fn update_interest(
@@ -182,6 +200,12 @@ pub fn update_interest(
         .iter()
         .map(|character| (character.id, character.name.as_str()))
         .collect();
+    let mut names = names;
+    for (_, storylet) in storylets.iter() {
+        for (id, name) in &storylet.latent_links {
+            names.entry(*id).or_insert(name.as_str());
+        }
+    }
 
     for _ in 0..steps {
         interests.decay_all(rules.decay_per_tick);
@@ -209,6 +233,9 @@ pub fn update_interest(
             if interests.tier(character.id) >= InterestTier::Teaser {
                 let source = interests.score(character.id);
                 for target in &storylet.links {
+                    spread.push((*target, source * rules.spread_fraction));
+                }
+                for (target, _) in &storylet.latent_links {
                     spread.push((*target, source * rules.spread_fraction));
                 }
             }
@@ -270,5 +297,18 @@ mod tests {
         assert_eq!(interests.score(1), 4.0);
         interests.decay_all(100.0);
         assert_eq!(interests.score(1), 0.0);
+    }
+
+    #[test]
+    fn interest_signals_raise_the_referenced_character() {
+        let mut app = App::new();
+        app.add_event::<InterestSignal>()
+            .init_resource::<InterestMap>()
+            .add_systems(Update, apply_interest_signals);
+
+        app.world.send_event(InterestSignal { id: 7, weight: 0.3 });
+        app.update();
+
+        assert!((app.world.resource::<InterestMap>().score(7) - 0.3).abs() < f32::EPSILON);
     }
 }

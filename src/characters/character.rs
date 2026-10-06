@@ -49,7 +49,11 @@ impl CoreStats {
 
     /// Average of the six stats, in the 0.0–10.0 range.
     pub fn average(&self) -> f32 {
-        (self.intelligence + self.maturity + self.agency + self.likability + self.cool
+        (self.intelligence
+            + self.maturity
+            + self.agency
+            + self.likability
+            + self.cool
             + self.quirky) as f32
             / 6.0
     }
@@ -240,7 +244,8 @@ impl Character {
     /// Overall life score, 0.0–10.0, combining core stats and background systems.
     pub fn life_score(&self) -> f32 {
         let core = self.stats.average();
-        let background = self.background.average_effective() * (CORE_STAT_MAX as f32 / BACKGROUND_MAX);
+        let background =
+            self.background.average_effective() * (CORE_STAT_MAX as f32 / BACKGROUND_MAX);
         (core + background) / 2.0
     }
 

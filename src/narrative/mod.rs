@@ -12,7 +12,7 @@ pub mod storylet;
 use bevy::prelude::*;
 
 use crate::narrative::director::Director;
-use crate::narrative::interest::{InterestMap, InterestRules};
+use crate::narrative::interest::{InterestMap, InterestRules, InterestSignal};
 
 /// A notable narrative occurrence, surfaced to presentation (e.g. event log).
 #[derive(Event, Debug, Clone)]
@@ -26,6 +26,7 @@ pub struct NarrativePlugin;
 impl Plugin for NarrativePlugin {
     fn build(&self, app: &mut App) {
         app.add_event::<NarrativeEvent>()
+            .add_event::<InterestSignal>()
             .insert_resource(storylet::load_storylet_templates())
             .init_resource::<InterestMap>()
             .init_resource::<InterestRules>()
@@ -34,7 +35,11 @@ impl Plugin for NarrativePlugin {
             .add_systems(PostStartup, storylet::generate_story_seeds)
             .add_systems(
                 Update,
-                (interest::update_interest, director::update_director)
+                (
+                    interest::apply_interest_signals,
+                    interest::update_interest,
+                    director::update_director,
+                )
                     .chain()
                     .after(crate::simulation::relationships::update_relationships),
             );

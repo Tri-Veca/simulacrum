@@ -22,6 +22,9 @@ pub struct Conversation {
     pub depth: DepthLevel,
     history: VecDeque<ConversationBeat>,
     npc_turns: u16,
+    /// Whether this conversation has ever reached Arc depth. Once set, the
+    /// window never drops below Arc even if interest decays mid-conversation.
+    has_reached_arc: bool,
 }
 
 impl Conversation {
@@ -32,7 +35,19 @@ impl Conversation {
             depth,
             history: VecDeque::new(),
             npc_turns: 0,
+            has_reached_arc: false,
         }
+    }
+
+    /// Whether the conversation has ever reached Arc depth.
+    pub fn has_reached_arc(&self) -> bool {
+        self.has_reached_arc
+    }
+
+    /// Marks the conversation as having reached Arc depth (monotonic).
+    pub fn mark_arc(&mut self) {
+        self.has_reached_arc = true;
+        self.depth = DepthLevel::Arc;
     }
 
     /// How many times the character has spoken (0-based next turn).
@@ -80,17 +95,32 @@ impl Conversation {
         }
     }
 
-    /// The most recent beats for the next request, oldest first.
-    pub fn memory_beats(&self, limit: usize) -> Vec<ConversationBeat> {
-        let mut beats: Vec<ConversationBeat> = self
+    /// The most recent turn groups for the next request, oldest first.
+    ///
+    /// A turn is a player message plus the character beats that follow it, so a
+    /// multi-bubble reply counts as one turn rather than many beats. At most
+    /// `max_turns` turn groups are returned.
+    pub fn memory_beats(&self, max_turns: usize) -> Vec<ConversationBeat> {
+        if max_turns == 0 {
+            return Vec::new();
+        }
+
+        // Each player beat starts a turn; take back from the newest one.
+        let turn_starts: Vec<usize> = self
             .history
             .iter()
-            .rev()
-            .take(limit)
-            .cloned()
+            .enumerate()
+            .filter(|(_, beat)| beat.speaker == "Player")
+            .map(|(index, _)| index)
             .collect();
-        beats.reverse();
-        beats
+
+        let start = if turn_starts.len() > max_turns {
+            turn_starts[turn_starts.len() - max_turns]
+        } else {
+            0
+        };
+
+        self.history.iter().skip(start).cloned().collect()
     }
 }
 
@@ -101,27 +131,33 @@ pub struct Conversations {
 }
 
 impl Conversations {
-    /// Returns the conversation for a character, (re)initializing it if absent
-    /// or if its narrative depth changed.
+    /// Returns the conversation for a character, creating it on first contact.
+    ///
+    /// A depth change updates the existing window in place: history, turn count,
+    /// and accumulated beats survive a tier promotion or demotion, so a character
+    /// remembers what was said at a shallower depth. Only an explicit reset (or a
+    /// first contact with a different character) starts a fresh window.
     pub fn get_or_init(
         &mut self,
         character_id: u32,
         depth: DepthLevel,
         speaker_name: String,
     ) -> &mut Conversation {
-        if self
-            .map
-            .get(&character_id)
-            .is_some_and(|existing| existing.depth == depth)
-        {
-            return self.map.get_mut(&character_id).unwrap();
+        if !self.map.contains_key(&character_id) {
+            self.map.insert(
+                character_id,
+                Conversation::new(character_id, depth, speaker_name.clone()),
+            );
         }
 
-        self.map.insert(
-            character_id,
-            Conversation::new(character_id, depth, speaker_name),
-        );
-        self.map.get_mut(&character_id).unwrap()
+        let conversation = self.map.get_mut(&character_id).unwrap();
+        if conversation.has_reached_arc {
+            conversation.depth = DepthLevel::Arc;
+        } else {
+            conversation.depth = depth;
+        }
+        conversation.speaker_name = speaker_name;
+        conversation
     }
 
     pub fn get_mut(&mut self, character_id: u32) -> Option<&mut Conversation> {
@@ -164,5 +200,56 @@ mod tests {
         assert_eq!(beats[0].speaker, "Player");
         assert_eq!(beats[0].text, "hello there");
         assert_eq!(beats[2].text, "you made it.");
+    }
+
+    #[test]
+    fn reaching_arc_is_monotonic_when_interest_decays() {
+        let mut conversations = Conversations::default();
+        conversations.get_or_init(1, DepthLevel::Teaser, "Alra".to_string());
+        conversations.get_mut(1).unwrap().mark_arc();
+
+        // Interest decays back to Seed, but the window must stay at Arc.
+        let conversation = conversations.get_or_init(1, DepthLevel::Seed, "Alra".to_string());
+        assert!(conversation.has_reached_arc());
+        assert_eq!(conversation.depth, DepthLevel::Arc);
+    }
+
+    #[test]
+    fn depth_promotion_keeps_history_and_turns() {
+        let mut conversations = Conversations::default();
+        {
+            let c = conversations.get_or_init(1, DepthLevel::Teaser, "Alra".to_string());
+            c.push_player("hello".to_string());
+            c.push_response(&["hi there.".to_string()]);
+        }
+
+        // Interest promotes the tier: the same window is kept.
+        let c = conversations.get_or_init(1, DepthLevel::Arc, "Alra".to_string());
+        assert_eq!(c.depth, DepthLevel::Arc);
+        assert_eq!(c.turn_index(), 1);
+        assert_eq!(c.memory_beats(4).len(), 2);
+    }
+
+    #[test]
+    fn memory_groups_by_turn_not_bubbles() {
+        let mut c = Conversation::new(1, DepthLevel::Arc, "Alra".to_string());
+        c.push_player("first question".to_string());
+        c.push_response(&[
+            "a.".to_string(),
+            "b.".to_string(),
+            "c.".to_string(),
+            "d.".to_string(),
+        ]);
+        c.push_player("second question".to_string());
+        c.push_response(&["e.".to_string()]);
+
+        // A four-bubble reply is one turn, so the last turn is player + reply.
+        let last_turn = c.memory_beats(1);
+        assert_eq!(last_turn.len(), 2);
+        assert_eq!(last_turn[0].text, "second question");
+        assert_eq!(last_turn[1].text, "e.");
+
+        // Everything is two turns (2 player beats + 5 bubbles).
+        assert_eq!(c.memory_beats(4).len(), 7);
     }
 }

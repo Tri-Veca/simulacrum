@@ -75,7 +75,8 @@ pub fn tone_register(character: &Character) -> String {
         crate::characters::character::LifeGrade::S | crate::characters::character::LifeGrade::A => {
             "settled."
         }
-        crate::characters::character::LifeGrade::C | crate::characters::character::LifeGrade::D
+        crate::characters::character::LifeGrade::C
+        | crate::characters::character::LifeGrade::D
         | crate::characters::character::LifeGrade::E
         | crate::characters::character::LifeGrade::F => "carrying real weight right now.",
         crate::characters::character::LifeGrade::B => "mostly fine, some pressure.",
@@ -113,6 +114,15 @@ pub fn build_bark_request(
             want: storylet.map(|storylet| storylet.want.clone()),
             obstacle: storylet.map(|storylet| storylet.obstacle.clone()),
             secret: storylet.map(|storylet| storylet.secret.clone()),
+            links: storylet
+                .map(|storylet| {
+                    storylet
+                        .latent_links
+                        .iter()
+                        .map(|(_, name)| name.clone())
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         bubbles_cap: depth.max_lines(),
         max_chars: depth.total_budget(),

@@ -39,8 +39,9 @@ milestones in `ROADMAP.md`.
   whose depth escalates with turns; the character replies and then waits
   (autonomy — it does not keep talking on its own). Esc closes the field.
 - Subtitles now hold ~10s, or dismiss on left-click.
-- Built-in session logging to `target/session.log` (fresh per run) with
-  `bark [Depth] Name: [...]` lines.
+- Built-in session logging to `logs/session-<UTC timestamp>.log` — one file per
+  run (never overwritten), with `bark [Depth] Name: [...]` lines. Retains the
+  newest 20 sessions and prunes older ones; `logs/` is gitignored.
 - **Stub:** `suggest_player_replies` — future 4 contextually generated reply
   options (needs the player creator); returns empty for now.
 - **Model upgrade for testing:** default voice is now **Qwen2.5-7B-Instruct**
@@ -50,6 +51,31 @@ milestones in `ROADMAP.md`.
   (thinking-mode CoT leaked into speech), and this fixed Phi-4-mini's prompt
   echo and narration leakage. Phi-4-mini remains available as the CPU/offline
   fallback baseline.
+
+### Fixed
+
+- Harness Prime Directive now forbids fragments: "Complete thoughts only. No
+  sentence fragments. Never end a bubble mid-thought."
+- Bubble splitter merges fragments shorter than 30 chars into an adjacent
+  bubble, so short riddle answers and emotional beats are not orphaned.
+- Sanitizer inserts a space where an uppercase letter is glued to a lowercase
+  letter (`swappingPrincipal` → `swapping Principal`).
+- Conversation depth is now monotonic: once a window reaches Arc it stays there
+  even if interest decays mid-conversation.
+- A response's first bubble can no longer exceed the tier character budget.
+- Sanitizer drops characters outside Latin-1 (multilingual model bleed, e.g.
+  CJK mid-bubble), keeping only em/en dashes, ellipses, and curly quotes.
+- Harness Prime Directive now sets pause punctuation: use em-dashes or ellipses,
+  never isolated periods between words (`I. don't. cook.`).
+- Conversation windows decouple identity from depth: a tier promotion updates
+  the window in place so history and turn counts survive (Teaser words are
+  remembered at Arc); only an explicit reset starts a fresh window.
+- Memory feed is turn-based and capped at the tier turn cap (Seed 1 → Arc 4);
+  `conversation_memory_beats` raised to 6 so a multi-bubble reply cannot crowd
+  out earlier turns.
+- Gossip about an unspawned story link now emits a `0.3` interest signal; the
+  director treats it like any other interest and can elevate the latent
+  resident toward spawning.
 
 ### Notes
 
@@ -71,6 +97,12 @@ milestone is deliberately **not marked complete or abandoned** — treat the sco
 above as a working snapshot pending the developer's next directive. See
 `docs/systems/dialogue-harness.md`, `docs/systems/dialogue.md`, and
 `docs/decisions/0004-llm-model-choice.md`.
+
+Still outstanding: the unspawned-reference signal elevates a latent resident's
+interest and the director can open a named thread for them, but **no entity is
+spawned yet**. Wiring the actual spawn (create the `Character`, add it to
+`Population`, attach a `Storylet`, and drop the latent link) remains a future
+step, likely alongside the v0.5 character/life-loop work.
 
 ### Verified
 

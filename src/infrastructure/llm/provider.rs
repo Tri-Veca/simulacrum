@@ -7,11 +7,12 @@
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use regex::Regex;
 use serde::Deserialize;
 use ureq::Agent;
 
@@ -24,6 +25,10 @@ pub const DIALOGUE_DATA_DIR: &str = "data/dialogue";
 
 /// Hard cap for a single breath-sized bubble.
 pub const BUBBLE_CHAR_CAP: usize = 80;
+
+/// Minimum length for a standalone bubble. Shorter fragments are merged into an
+/// adjacent bubble when possible, so complete thoughts are never orphaned.
+pub const MIN_BUBBLE_CHARS: usize = 30;
 
 /// Produces one conversational response (one or more bubbles) for a request.
 pub trait BarkProvider: Send + Sync {
@@ -98,7 +103,9 @@ impl BarkProvider for AuthoredProvider {
         };
 
         if pool.is_empty() {
-            return BarkResponse { bubbles: Vec::new() };
+            return BarkResponse {
+                bubbles: Vec::new(),
+            };
         }
 
         let mut rng = StdRng::seed_from_u64(request.seed);
@@ -275,8 +282,7 @@ impl SidecarProvider {
             .map_err(|err| err.to_string())?;
 
         let text = response.into_string().map_err(|err| err.to_string())?;
-        let json: serde_json::Value =
-            serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        let json: serde_json::Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
 
         json.get("choices")
             .and_then(|choices| choices.get(0))
@@ -318,7 +324,10 @@ fn build_instruction(request: &BarkRequest) -> String {
         "You are {}, a resident of a quiet little town.\n",
         request.speaker_name
     ));
-    s.push_str(&format!("Mood: {}. Personal goal: {}.\n", facts.mood, facts.goal));
+    s.push_str(&format!(
+        "Mood: {}. Personal goal: {}.\n",
+        facts.mood, facts.goal
+    ));
 
     if request.depth >= DepthLevel::Teaser {
         if let Some(want) = &facts.want {
@@ -332,6 +341,13 @@ fn build_instruction(request: &BarkRequest) -> String {
         if let Some(secret) = &facts.secret {
             s.push_str(&format!("A secret: {secret}\n"));
         }
+    }
+
+    if request.depth >= DepthLevel::Teaser && !facts.links.is_empty() {
+        s.push_str(&format!(
+            "People in this character's life (may be mentioned by name): {}.\n",
+            facts.links.join(", ")
+        ));
     }
 
     match request.kind_of_character {
@@ -353,7 +369,9 @@ fn build_instruction(request: &BarkRequest) -> String {
         BarkKind::ThreadOpened => "their story is starting to deepen",
         BarkKind::StoryResolved => "something has finally settled",
     };
-    s.push_str(&format!("The player just {trigger}. Respond in character.\n"));
+    s.push_str(&format!(
+        "The player just {trigger}. Respond in character.\n"
+    ));
 
     // Depth nudges: deeper conversations earn more disclosure (caricatures stay
     // shallow regardless).
@@ -412,7 +430,10 @@ fn build_system_message() -> String {
      the character's own in the third person. Do not add stage directions, \
      labels, or framing. Never plan out loud or show internal reasoning. Never \
      resolve contradictions. If a fact is not given, do not invent it: hold the \
-     gap with a surface answer or a redirect. Output only the spoken lines."
+     gap with a surface answer or a redirect. Output only the spoken lines. \
+     Complete thoughts only. No sentence fragments. Never end a bubble \
+     mid-thought. Use em-dashes or ellipses for dramatic pauses. Never use \
+     isolated periods between words as pauses."
         .to_string()
 }
 
@@ -437,6 +458,8 @@ fn split_into_bubbles(text: &str, max_bubble: usize) -> Vec<String> {
         if line.is_empty() || !is_spoken_line(&line) {
             continue;
         }
+
+        let mut line_bubbles: Vec<String> = Vec::new();
         for sentence in sentences(&line) {
             for chunk in chunk_words(sentence, max_bubble) {
                 let chunk = chunk.trim();
@@ -444,17 +467,50 @@ fn split_into_bubbles(text: &str, max_bubble: usize) -> Vec<String> {
                 if chunk.is_empty() || !chunk.chars().any(|c| c.is_alphabetic()) {
                     continue;
                 }
-                if out
-                    .last()
-                    .is_some_and(|prev| prev.eq_ignore_ascii_case(chunk))
-                {
-                    continue;
-                }
-                out.push(chunk.to_string());
+                line_bubbles.push(chunk.to_string());
             }
+        }
+
+        // Keep fragments from being emitted as their own stubs.
+        merge_short_bubbles(&mut line_bubbles, max_bubble);
+
+        for chunk in line_bubbles {
+            if out
+                .last()
+                .is_some_and(|prev| prev.eq_ignore_ascii_case(&chunk))
+            {
+                continue;
+            }
+            out.push(chunk);
         }
     }
     out
+}
+
+/// Merges bubbles shorter than [`MIN_BUBBLE_CHARS`] into an adjacent bubble when
+/// the combined text still fits, so a complete thought is never split into an
+/// orphaned fragment just because it crossed a clause or sentence break.
+fn merge_short_bubbles(bubbles: &mut Vec<String>, max_bubble: usize) {
+    let mut i = 0;
+    while i < bubbles.len() {
+        let len = bubbles[i].chars().count();
+        if len < MIN_BUBBLE_CHARS {
+            let fits_with_next =
+                i + 1 < bubbles.len() && len + 1 + bubbles[i + 1].chars().count() <= max_bubble;
+            if fits_with_next {
+                let next = bubbles.remove(i + 1);
+                bubbles[i] = format!("{} {}", bubbles[i].trim_end(), next.trim_start());
+                continue;
+            }
+            let fits_with_prev = i > 0 && bubbles[i - 1].chars().count() + 1 + len <= max_bubble;
+            if fits_with_prev {
+                let current = bubbles.remove(i);
+                bubbles[i - 1] = format!("{} {}", bubbles[i - 1].trim_end(), current.trim_start());
+                continue;
+            }
+        }
+        i += 1;
+    }
 }
 
 /// Removes `<|...|>` chat-control tokens (thinking, end-of-turn, etc.).
@@ -554,22 +610,29 @@ fn clamp_bubbles(bubbles: Vec<String>, bubbles_cap: usize, max_chars: usize) -> 
     let mut kept: Vec<String> = Vec::new();
     let mut total = 0usize;
 
-    for bubble in &bubbles {
+    for bubble in bubbles {
         if kept.len() >= bubbles_cap {
             break;
         }
-        if !kept.is_empty() && total + bubble.chars().count() > max_chars {
+        let len = bubble.chars().count();
+        if kept.is_empty() {
+            // Always keep the first bubble, but never exceed the budget.
+            let first = if len > max_chars {
+                truncate(&bubble, max_chars)
+            } else {
+                bubble
+            };
+            total += first.chars().count();
+            kept.push(first);
+            continue;
+        }
+        if total + len > max_chars {
             break;
         }
-        total += bubble.chars().count();
-        kept.push(bubble.clone());
+        total += len;
+        kept.push(bubble);
     }
 
-    if kept.is_empty() {
-        if let Some(first) = bubbles.first() {
-            kept.push(truncate(first, max_chars));
-        }
-    }
     kept
 }
 
@@ -582,11 +645,13 @@ fn truncate(text: &str, max: usize) -> String {
     out
 }
 
-/// Strips BOS/artifact tokens like `[??NAME]`, control chars, and fuses spaces.
+/// Strips BOS/artifact tokens like `[??NAME]`, control chars, and characters
+/// outside Latin-1 (multilingual bleeding), and fuses spaces.
 fn sanitize_line(text: &str) -> String {
     let mut cleaned = String::with_capacity(text.len());
     for ch in text.chars() {
-        if ch.is_control() {
+        let in_latin1 = ch <= '\u{00FF}';
+        if ch.is_control() || (!in_latin1 && !ALLOWED_TYPOGRAPHY.contains(&ch)) {
             cleaned.push(' ');
         } else {
             cleaned.push(ch);
@@ -607,7 +672,32 @@ fn sanitize_line(text: &str) -> String {
         }
     }
 
-    strip_leading_tokens(collapsed).trim_matches('"').trim().to_string()
+    let cleaned = strip_leading_tokens(collapsed)
+        .trim_matches('"')
+        .trim()
+        .to_string();
+    separate_glued_words(&cleaned)
+}
+
+/// Typographic punctuation kept even though it lives outside Latin-1, because
+/// the harness asks for em-dashes/ellipses and models commonly emit curly quotes.
+const ALLOWED_TYPOGRAPHY: [char; 7] = [
+    '\u{2013}', // en dash
+    '\u{2014}', // em dash
+    '\u{2026}', // ellipsis
+    '\u{2018}', // left single quote
+    '\u{2019}', // right single quote
+    '\u{201C}', // left double quote
+    '\u{201D}', // right double quote
+];
+
+/// Inserts a space where an uppercase letter is glued directly to a lowercase
+/// letter (e.g. `swappingPrincipal` → `swapping Principal`), catching
+/// tokenization artifacts that are not BOS tokens.
+fn separate_glued_words(text: &str) -> String {
+    static GLUED: OnceLock<Regex> = OnceLock::new();
+    let re = GLUED.get_or_init(|| Regex::new(r"([a-z])([A-Z])").expect("valid glue regex"));
+    re.replace_all(text, "$1 $2").into_owned()
 }
 
 fn strip_leading_tokens(mut text: String) -> String {
@@ -650,7 +740,10 @@ fn fill(template: &str, request: &BarkRequest) -> String {
         .replace("{name}", &request.speaker_name)
         .replace("{mood}", &facts.mood)
         .replace("{goal}", &facts.goal)
-        .replace("{want}", facts.want.as_deref().unwrap_or("something better"))
+        .replace(
+            "{want}",
+            facts.want.as_deref().unwrap_or("something better"),
+        )
         .replace(
             "{obstacle}",
             facts.obstacle.as_deref().unwrap_or("the usual trouble"),
@@ -661,7 +754,9 @@ fn fill(template: &str, request: &BarkRequest) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::llm::request::{BarkFacts, ConversationBeat, DepthLevel, SpeakerKind};
+    use crate::infrastructure::llm::request::{
+        BarkFacts, ConversationBeat, DepthLevel, SpeakerKind,
+    };
 
     fn request(kind: BarkKind, seed: u64) -> BarkRequest {
         BarkRequest {
@@ -678,6 +773,7 @@ mod tests {
                 want: Some("a quiet life".to_string()),
                 obstacle: Some("a secret debt".to_string()),
                 secret: Some("a hidden rival".to_string()),
+                links: Vec::new(),
             },
             bubbles_cap: 2,
             max_chars: 140,
@@ -730,8 +826,52 @@ mod tests {
 
     #[test]
     fn sanitize_strips_artifact_tokens_and_controls() {
-        assert_eq!(sanitize_line("[??GRETA] \"every stroke is mine.\""), "every stroke is mine.");
+        assert_eq!(
+            sanitize_line("[??GRETA] \"every stroke is mine.\""),
+            "every stroke is mine."
+        );
         assert_eq!(sanitize_line("line one\nline two"), "line one line two");
+    }
+
+    #[test]
+    fn system_message_demands_complete_thoughts() {
+        let system = build_system_message();
+        assert!(system.contains("Complete thoughts only"));
+        assert!(system.contains("No sentence fragments"));
+        assert!(system.contains("Never end a bubble mid-thought"));
+    }
+
+    #[test]
+    fn short_fragments_merge_into_one_complete_bubble() {
+        let bubbles =
+            split_into_bubbles("Hm, not really. Neri's. tricky, you know?", BUBBLE_CHAR_CAP);
+        assert_eq!(bubbles.len(), 1);
+        assert!(bubbles[0].chars().count() >= MIN_BUBBLE_CHARS);
+    }
+
+    #[test]
+    fn glued_words_are_separated() {
+        assert_eq!(
+            sanitize_line("swappingPrincipal Thompson's chair"),
+            "swapping Principal Thompson's chair"
+        );
+    }
+
+    #[test]
+    fn non_latin1_characters_are_removed() {
+        assert_eq!(sanitize_line("I feel 沉重 today"), "I feel today");
+    }
+
+    #[test]
+    fn allowed_typography_survives_sanitizing() {
+        assert_eq!(sanitize_line("Wait — I — hmm…"), "Wait — I — hmm…");
+    }
+
+    #[test]
+    fn system_message_sets_pause_punctuation() {
+        let system = build_system_message();
+        assert!(system.contains("Use em-dashes or ellipses for dramatic pauses"));
+        assert!(system.contains("Never use isolated periods between words as pauses"));
     }
 
     #[test]
@@ -802,6 +942,18 @@ mod tests {
         let prompt = build_instruction(&request);
         assert!(prompt.contains("hey."));
         assert!(prompt.contains("no line over 15 words"));
+    }
+
+    #[test]
+    fn instruction_lists_story_links_at_teaser_and_above() {
+        let mut req = request(BarkKind::Greeting, 1);
+        req.facts.links = vec!["Eleanor Vale".to_string()];
+
+        req.depth = DepthLevel::Teaser;
+        assert!(build_instruction(&req).contains("Eleanor Vale"));
+
+        req.depth = DepthLevel::Seed;
+        assert!(!build_instruction(&req).contains("Eleanor Vale"));
     }
 
     #[test]

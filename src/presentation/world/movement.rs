@@ -63,8 +63,7 @@ pub fn free_camera_controller(
     if mouse_buttons.pressed(MouseButton::Right) {
         for event in mouse_motion.read() {
             camera.yaw -= event.delta.x * camera.sensitivity;
-            camera.pitch =
-                (camera.pitch - event.delta.y * camera.sensitivity).clamp(-1.54, 1.54);
+            camera.pitch = (camera.pitch - event.delta.y * camera.sensitivity).clamp(-1.54, 1.54);
         }
         transform.rotation = Quat::from_euler(EulerRot::YXZ, camera.yaw, camera.pitch, 0.0);
     } else {

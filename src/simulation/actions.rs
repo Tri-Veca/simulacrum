@@ -140,12 +140,7 @@ pub fn advance_actions(
             current.remaining_ticks -= 1;
 
             if current.remaining_ticks == 0 {
-                apply_action(
-                    &mut character,
-                    current.action,
-                    &mut relationships,
-                    &rules,
-                );
+                apply_action(&mut character, current.action, &mut relationships, &rules);
             }
         }
     }
@@ -197,8 +192,8 @@ pub fn apply_action(
             background.clamp();
         }
         Action::Exercise => {
-            character.health.0 = (character.health.0 + rules.exercise_health_gain)
-                .clamp(0.0, HEALTH_MAX);
+            character.health.0 =
+                (character.health.0 + rules.exercise_health_gain).clamp(0.0, HEALTH_MAX);
             let background = &mut character.background;
             background.stress += rules.exercise_stress_cost;
             background.clamp();
@@ -213,8 +208,7 @@ pub fn apply_action(
             }
             if target != id {
                 relationships.adjust_affinity(id, target, rules.socialize_affinity_gain);
-                relationships
-                    .adjust_familiarity(id, target, rules.socialize_familiarity_gain);
+                relationships.adjust_familiarity(id, target, rules.socialize_familiarity_gain);
             }
         }
     }

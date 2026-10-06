@@ -90,7 +90,11 @@ pub struct ActiveBark {
 
 impl ActiveBark {
     fn new(emitted: BarkEmitted) -> Self {
-        let bubbles: Vec<String> = emitted.bubbles.into_iter().filter(|b| !b.is_empty()).collect();
+        let bubbles: Vec<String> = emitted
+            .bubbles
+            .into_iter()
+            .filter(|b| !b.is_empty())
+            .collect();
         let mut bark = Self {
             speaker_id: emitted.speaker_id,
             speaker_name: emitted.speaker_name,
@@ -309,8 +313,7 @@ pub fn render_dialogue_bar(
                     .iter()
                     .find(|(character, _)| character.id == active.speaker_id)
                 {
-                    screen =
-                        camera.world_to_viewport(camera_transform, transform.translation());
+                    screen = camera.world_to_viewport(camera_transform, transform.translation());
                 }
             }
 

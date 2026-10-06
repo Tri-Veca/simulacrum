@@ -16,6 +16,9 @@ prompt construction. The simulation is never touched.
   redirect. Never invent depth.
 - Speak in breath-sized beats: one to two short sentences per beat, one beat per
   line, no monologues, nothing longer than a person would say in one breath.
+- Complete thoughts only. No sentence fragments. Never end a bubble mid-thought.
+- Use em-dashes or ellipses for dramatic pauses. Never use isolated periods
+  between words as pauses.
 
 ## 2. Speech-Breath Model
 
@@ -67,6 +70,11 @@ unset.
 ## 7. Conversation Memory
 
 - Windowed per character: last N turns (N = tier turn cap).
+- A turn is one player message plus the character beats that follow it, so a
+  multi-bubble reply counts as a single turn. The feed is capped at the tier
+  turn cap (Seed 1, Teaser 2, Thread 3, Arc 4).
+- Depth changes update the window in place: history and turn count survive a
+  tier promotion, so a character remembers what was said at shallower depths.
 - Each turn stores its bubbles, tone register, and a depth snapshot.
 - Clicking the same character continues the window; clicking a different
   character (or empty space) starts a fresh one. A director end produces a short,
@@ -76,6 +84,8 @@ unset.
 ## 8. Output Constraints
 
 - Bubbles ≤ 80 chars; total ≤ tier budget; line count ≤ tier cap.
+- Bubbles shorter than 30 chars are merged into an adjacent bubble when the
+  combined text still fits, so clauses are never orphaned into stubs.
 - No run-ons, no monologues, no front matter.
 - `sanitize_line` strips BOS/artifact tokens (`[??X]`), control chars, and fuses
   whitespace; empty bubbles are dropped. This is defense-in-depth; the real fix
