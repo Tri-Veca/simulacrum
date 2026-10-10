@@ -89,6 +89,33 @@ input event). Camera movement is suspended while the field is open.
 
 Subtitles hold for ~10 seconds, or dismiss immediately on left-click.
 
+## Location-driven pathing
+
+Locations are data-driven content in `data/locations/town.json`
+(`src/simulation/location.rs`): each town location has a name, keyword aliases
+used to match speech, a spawn point characters start at, and a world position
+they walk to. The registry is loaded at startup with a fatal error on failure
+(ADR 0003).
+
+Characters have an authoritative `Position` (`src/simulation/movement.rs`), and
+the simulation is the only place positions change. A walk is requested with a
+`PathToLocation { character_id, location_id }` event, which `apply_path_requests`
+turns into a `WalkTarget` component; `advance_movement` steps the position toward
+that target (walking pauses while the sim clock is paused) and emits
+`LocationArrived` on completion.
+
+`src/dialogue/location.rs` is the deterministic bridge between speech and
+walking — the LLM keeps producing words only (ADR 0002):
+
+- **Player proposes, character agrees.** When the player's message names a town
+  location, `capture_location_proposals` remembers it for that character. When
+  that character's reply bubbles contain an agreement marker ("sure", "let's
+  go", "alright", …), `resolve_location_paths` requests the walk.
+- **Character invites.** If a character's own reply both names a location and
+  invites a trip ("Let's grab some ice cream!"), they walk there themselves.
+- Disagreement or a mere location mention starts nothing; proposals clear after
+  the character speaks.
+
 *Stub:* `dialogue::dialogue::suggest_player_replies` will eventually generate up
 to four contextually valid reply options from the character, story, and
 conversation (and the player creator). It returns an empty list for now.

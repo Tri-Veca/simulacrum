@@ -4,11 +4,13 @@
 pub mod context;
 pub mod conversation;
 pub mod dialogue;
+pub mod location;
 
 use bevy::prelude::*;
 
 use crate::dialogue::conversation::Conversations;
 use crate::dialogue::dialogue::{create_bark_service, DialogueDevOverrides, DialogueSettings};
+use crate::dialogue::location::PendingLocationProposals;
 use crate::infrastructure::llm::ModelConfig;
 
 /// Registers the dialogue layer: bark requests in, emitted voice out.
@@ -31,11 +33,13 @@ impl Plugin for DialoguePlugin {
         app.init_resource::<DialogueSettings>()
             .init_resource::<Conversations>()
             .init_resource::<DialogueDevOverrides>()
+            .init_resource::<PendingLocationProposals>()
             .insert_resource(config)
             .insert_resource(service)
             .add_event::<dialogue::BarkRequested>()
             .add_event::<dialogue::PlayerMessage>()
             .add_event::<dialogue::BarkEmitted>()
+            .add_systems(PostStartup, location::log_spawn_placements)
             .add_systems(
                 Update,
                 (
@@ -43,6 +47,9 @@ impl Plugin for DialoguePlugin {
                     dialogue::emit_player_barks,
                     dialogue::collect_emitted_barks,
                     dialogue::signal_unspawned_mentions,
+                    location::log_location_arrivals,
+                    location::capture_location_proposals,
+                    location::resolve_location_paths,
                 )
                     .chain(),
             );

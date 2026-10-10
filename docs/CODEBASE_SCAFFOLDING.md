@@ -82,7 +82,9 @@ simulacrum/
 │   │   ├── state.rs
 │   │   ├── actions.rs
 │   │   ├── needs.rs
-│   │   └── relationships.rs
+│   │   ├── relationships.rs
+│   │   ├── location.rs   # Authoritative town locations, loaded from data.
+│   │   └── movement.rs   # Authoritative positions and walking to locations.
 │   │
 │   ├── characters/
 │   │   # Character identity, personality, stats, goals, and behavior-related data.
@@ -103,7 +105,9 @@ simulacrum/
 │   │   # Converts authoritative simulation state into bounded conversational interactions.
 │   │   ├── mod.rs
 │   │   ├── dialogue.rs
-│   │   └── context.rs
+│   │   ├── context.rs
+│   │   ├── conversation.rs
+│   │   └── location.rs  # Dialog-driven pathing: location talk → PathToLocation.
 │   │
 │   ├── infrastructure/
 │   │   # External systems the core simulation should not depend on.

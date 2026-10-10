@@ -5,8 +5,39 @@ All notable changes to this project are documented here. The format follows
 milestones in `ROADMAP.md`.
 
 ## [Unreleased] — v0.4 Dialogue (status: undecided)
-
 ### Added
+
+- **Rural American town greybox** (`presentation/world/spawning.rs`): the
+  prototype room is replaced by an open town on a 240×240 plane — a road grid
+  (Main Street, Center/West/East Streets, Trailer Park Lane, North Road, a west
+  approach, and a warehouse spur), a grade-crossing railroad with gate posts,
+  a commercial strip (bar, barbershop, ice cream shop, small gym, and a gas
+  station with canopy and pump islands), a trailer park (single and double
+  wides), an industrial warehouse, and scattered greybox trees. Beans now gather
+  on the field south of Main Street. Pure presentation — no simulation state
+  changes.
+- **Location-driven pathing & location spawning**:
+  - Town locations are data-driven content (`data/locations/town.json`,
+    `simulation/location.rs`): each has a name, keyword aliases, a spawn point,
+    and a walk target. A load failure is fatal with a clear error (ADR 0003).
+  - NPCs spawn placed at town locations (`simulation/state.rs`), spread across
+    the bar, barbershop, ice cream shop, gym, gas station, warehouse, and the
+    trailer park; the player starts on Main Street.
+  - Authoritative `Position` + `WalkTarget` components and a movement system
+    (`simulation/movement.rs`): `PathToLocation` events start a walk, positions
+    advance toward the target each frame (paused with the sim clock), and a
+    `LocationArrived` event fires on completion. Position is owned by the sim;
+    presentation mirrors it onto the beans (`presentation/world/spawning.rs`).
+  - **Dialog-prompted pathing** (`dialogue/location.rs`): when the player's
+    message names a location and the character's reply agrees ("Sure, let's
+    go"), or a character's own reply invites a trip ("Let's grab some ice
+    cream!"), the dialogue layer emits a `PathToLocation` request. The LLM stays
+    voice-only — agreement/intent is parsed deterministically from its words.
+  - **Session-log observability**: the per-session log now records spawn
+    placement (`spawned id=4 Tovi at the Gym (…, …)` via nearest-spawn
+    labeling), every triggered walk (`walk Tovi -> the Ice Cream Shop`), and
+    arrivals (`arrived id=3 at the Bar`), so "who was already where" and
+    whether pathing fired can be answered from the log instead of memory.
 
 - **Dialogue harness v1.0** (`docs/systems/dialogue-harness.md`): voice-only
   prompt contract with a Prime Directive, tier-scaled context, character-kind
@@ -103,6 +134,26 @@ interest and the director can open a named thread for them, but **no entity is
 spawned yet**. Wiring the actual spawn (create the `Character`, add it to
 `Population`, attach a `Storylet`, and drop the latent link) remains a future
 step, likely alongside the v0.5 character/life-loop work.
+
+New observations from the 2026-10-10 pathing session (also undecided):
+
+- **Duplicate names observed live:** the player (id 0) and an NPC (id 5) were
+  both generated as *Wren Rook*. Names come from the shared pools in
+  `data/characters/names.json` with no collision guard. Worth deciding: dedupe
+  at generation, allow duplicates for realism, or keep as-is. Not yet actioned.
+- **Moods / secrets / goals are hard-coded in several places.** The full sets
+  live in code (`characters/character.rs`, `characters/personality.rs`,
+  `narrative/storylet.rs`, `dialogue/context.rs` tone mapping, and the string
+  parsers in `characters/generation.rs`), even though characters, storylets,
+  and barks are already data-driven. Changing — or adding — a mood/secret/goal
+  today means touching multiple Rust files and recompiling.
+  Proposed (not started): make **one single source of truth** — a single
+  authored data file (e.g. `data/dialogue/` or `data/personalities/`) listing
+  all moods, secrets, and goals (id, label, parsing keys, tone mapping,
+  storylet templates), and have every layer read from that same file instead of
+  defining them in code. The game would then load mood/secret/goal content from
+  one place, so authoring or removing one is a content edit, not a code change
+  (ADR 0003). This is a stub note only — no implementation done.
 
 ### Verified
 
