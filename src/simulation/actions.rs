@@ -233,12 +233,13 @@ mod tests {
     use super::*;
     use crate::characters::character::BACKGROUND_MAX;
     use crate::characters::generation::{generate_player, test_rules};
+    use crate::characters::traits::test_traits;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 
     fn test_character() -> Character {
         let mut rng = StdRng::seed_from_u64(11);
-        generate_player(0, &mut rng, &test_rules())
+        generate_player(0, &mut rng, &test_rules(), &test_traits())
     }
 
     #[test]

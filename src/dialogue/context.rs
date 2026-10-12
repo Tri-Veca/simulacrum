@@ -3,7 +3,8 @@
 //! Context grows with narrative depth. Seed barks get a name and a mood; deeper
 //! request add the character's story seed and hold room for more bubbles.
 
-use crate::characters::character::{Character, CharacterKind, Mood};
+use crate::characters::character::{Character, CharacterKind};
+use crate::characters::traits::CharacterTraits;
 use crate::infrastructure::llm::request::{
     BarkFacts, BarkKind, BarkRequest, ConversationBeat, DepthLevel, SpeakerKind,
 };
@@ -59,16 +60,11 @@ pub fn player_depth(base: DepthLevel, turn: u16) -> DepthLevel {
 }
 
 /// Voice/tone descriptors derived from mood, weighted by life tier.
-pub fn tone_register(character: &Character) -> String {
-    let mood = match character.mood {
-        Mood::Playful => "light, dry and playful",
-        Mood::Brooding => "reticent, precise, watchful",
-        Mood::Sad => "quiet, sometimes trailing off",
-        Mood::Serious => "flat, functional, direct",
-        Mood::Content => "warm, present, easy",
-        Mood::Joyful => "warm and bright",
-        Mood::Aggressive => "short, clipped, direct",
-    };
+///
+/// The per-mood descriptor comes from the authored trait tables
+/// (`data/personalities/traits.json`); the life-tier weight is rule logic.
+pub fn tone_register(traits: &CharacterTraits, character: &Character) -> String {
+    let mood = traits.mood_tone(character.mood);
 
     // C-/F-tier lives carry weight; S/A lives feel settled.
     let weight = match character.life_tier().grade {
@@ -90,6 +86,7 @@ pub fn tone_register(character: &Character) -> String {
 pub fn build_bark_request(
     character: &Character,
     storylet: Option<&Storylet>,
+    link_names: Vec<String>,
     kind: BarkKind,
     depth: DepthLevel,
     kind_of_character: SpeakerKind,
@@ -114,15 +111,7 @@ pub fn build_bark_request(
             want: storylet.map(|storylet| storylet.want.clone()),
             obstacle: storylet.map(|storylet| storylet.obstacle.clone()),
             secret: storylet.map(|storylet| storylet.secret.clone()),
-            links: storylet
-                .map(|storylet| {
-                    storylet
-                        .latent_links
-                        .iter()
-                        .map(|(_, name)| name.clone())
-                        .collect()
-                })
-                .unwrap_or_default(),
+            links: link_names,
         },
         bubbles_cap: depth.max_lines(),
         max_chars: depth.total_budget(),
@@ -137,12 +126,13 @@ pub fn build_bark_request(
 mod tests {
     use super::*;
     use crate::characters::generation::{generate_player, test_rules};
+    use crate::characters::traits::test_traits;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 
     fn character() -> Character {
         let mut rng = StdRng::seed_from_u64(2);
-        generate_player(0, &mut rng, &test_rules())
+        generate_player(0, &mut rng, &test_rules(), &test_traits())
     }
 
     #[test]
@@ -158,10 +148,11 @@ mod tests {
         let request = build_bark_request(
             &character,
             None,
+            Vec::new(),
             BarkKind::Greeting,
             DepthLevel::Teaser,
             speaker_kind_for(character.kind),
-            tone_register(&character),
+            tone_register(&test_traits(), &character),
             None,
             Vec::new(),
             0,

@@ -82,11 +82,52 @@ milestones in `ROADMAP.md`.
   (thinking-mode CoT leaked into speech), and this fixed Phi-4-mini's prompt
   echo and narration leakage. Phi-4-mini remains available as the CPU/offline
   fallback baseline.
+- **Single trait source of truth** (`data/personalities/traits.json`,
+  `characters/traits.rs`): the untagged mood/goal/secret arrays, their display
+  labels, and the dialogue-harness tone mapping now live in **one authored file**
+  read by every layer. `CharacterTraits` loads and validates it at startup
+  (every `Mood`/`Goal` variant must be present; ids are the parsing keys, so
+  `data/characters/caricatures.json` needed no changes), and obsolete hard-coded
+  arrays/parsers/tones were removed from `characters/generation.rs` and
+  `dialogue/context.rs`. Story secrets moved out of `data/storylets/seeds.json`;
+  wants and obstacles stay there. Random mood/goal/secret selection now draws
+  from the loaded tables (ADR 0003).
+- **Trait set & story-pool update** (content pass): moods are now
+  Playful/Brooding/Sad/Anxious/Content/Joyful/Aggressive (`Serious` removed,
+  `Anxious` added); goals expand from 4 to 10 — `Revenge`, `Fame`, `Escape`,
+  `Belonging`, `Redemption`, `Curiosity`, `Survival`, `Protection`, `Legacy`,
+  `Love`. Wants (14) and obstacles (13) were rewritten in
+  `data/storylets/seeds.json`; secrets (12) in `data/personalities/traits.json`.
+  `Mood::from_key`/`Goal::from_key` and the `MOOD_KEYS`/`GOAL_KEYS` validation
+  tables follow the new sets, `situation.rs` mood weights gained `Anxious`, and
+  `data/characters/caricatures.json` mood/goal references were remapped to valid
+  values so startup validation still passes (ADR 0003).
+- **Name pools are realistic**, swapped for a small-town American feel
+  (`data/characters/names.json`): 50 common given names and 50 common surnames
+  replace the placeholder fantasy names.
 
 ### Fixed
 
 - Harness Prime Directive now forbids fragments: "Complete thoughts only. No
   sentence fragments. Never end a bubble mid-thought."
+- The on-screen narrative event log — the pane that prints interest-tier changes
+  like `Tovi: Seed -> Teaser` — moved from the bottom-left to the bottom-right
+  corner of the screen so the tier text no longer collides with the character
+  panel.
+- Talk button dropped ~14px lower in the chat column so it clears the dialogue
+  bar and reads as part of the input area.
+- **Beans only name people who are actually spawned.** Removed the latent
+  (unspawned-resident) story-link machinery that fabricated offscreen names for
+  gossip (`Storylet::latent_links`, `LATENT_ID_BASE`, `pick_latent_link`).
+  Story seeds now link only to live population ids, `BarkFacts.links` feeds the
+  LLM spawned names only, and the `signal_unspawned_mentions` interest hook was
+  deleted. No character can reference a person who is not in the world.
+- **NPCs address the player as `[Player Character]`.** When a story link or
+  conversation resolves to the player, their generated placeholder name is
+  replaced with `[Player Character]` (`PLAYER_REFERENCE` in `dialogue.rs`), so
+  beans never call the player by a random (possibly duplicate) NPC-sourced name.
+  Tied to the player creator — when that lands, the real chosen name replaces
+  the placeholder.
 - Bubble splitter merges fragments shorter than 30 chars into an adjacent
   bubble, so short riddle answers and emotional beats are not orphaned.
 - Sanitizer inserts a space where an uppercase letter is glued to a lowercase
@@ -129,11 +170,11 @@ above as a working snapshot pending the developer's next directive. See
 `docs/systems/dialogue-harness.md`, `docs/systems/dialogue.md`, and
 `docs/decisions/0004-llm-model-choice.md`.
 
-Still outstanding: the unspawned-reference signal elevates a latent resident's
-interest and the director can open a named thread for them, but **no entity is
-spawned yet**. Wiring the actual spawn (create the `Character`, add it to
-`Population`, attach a `Storylet`, and drop the latent link) remains a future
-step, likely alongside the v0.5 character/life-loop work.
+Still outstanding: story seeds link only to **spawned** characters, so beans
+name only people who actually exist in the world this version (see **Fixed**).
+A future version can reintroduce latent residents by adding a spawn path when a
+named-out-of-world link warrants it (the `InterestSignal` plumbing remains for
+that).
 
 New observations from the 2026-10-10 pathing session (also undecided):
 
@@ -141,23 +182,19 @@ New observations from the 2026-10-10 pathing session (also undecided):
   both generated as *Wren Rook*. Names come from the shared pools in
   `data/characters/names.json` with no collision guard. Worth deciding: dedupe
   at generation, allow duplicates for realism, or keep as-is. Not yet actioned.
-- **Moods / secrets / goals are hard-coded in several places.** The full sets
-  live in code (`characters/character.rs`, `characters/personality.rs`,
-  `narrative/storylet.rs`, `dialogue/context.rs` tone mapping, and the string
-  parsers in `characters/generation.rs`), even though characters, storylets,
-  and barks are already data-driven. Changing — or adding — a mood/secret/goal
-  today means touching multiple Rust files and recompiling.
-  Proposed (not started): make **one single source of truth** — a single
-  authored data file (e.g. `data/dialogue/` or `data/personalities/`) listing
-  all moods, secrets, and goals (id, label, parsing keys, tone mapping,
-  storylet templates), and have every layer read from that same file instead of
-  defining them in code. The game would then load mood/secret/goal content from
-  one place, so authoring or removing one is a content edit, not a code change
-  (ADR 0003). This is a stub note only — no implementation done.
+- **Moods / secrets / goals now have one source of truth.** This observation is
+  resolved: the full sets, labels, parsing keys, and tone mapping moved into a
+  single authored file (`data/personalities/traits.json`, see **Added** above),
+  and every layer reads it through `CharacterTraits`. The typed `Mood`/`Goal`
+  enums remain the authoritative-state contract; a data edit is now a content
+  change, not a code change (ADR 0003). Residual: presentation still renders
+  mood/goal via their Rust `Debug` names rather than the authored `label`s —
+  worth plumbing the labels through for human-facing panels later.
 
 ### Verified
 
-- `cargo check` clean; 54 unit tests pass; `cargo build` succeeds.
+- `cargo check` clean; 90 unit tests pass; `cargo build` succeeds and the app
+  launches without panic.
 - Live session with Qwen2.5-7B + chat endpoint produced clean, in-character,
   empathetic replies to player messages with no thinking tokens, no narration,
   and no meta leakage.

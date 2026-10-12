@@ -155,8 +155,8 @@ impl InterestMap {
     }
 }
 
-/// A player-interest signal derived from dialogue, such as gossip about an
-/// unspawned story link. Adds to the referenced character's interest score.
+/// A player-interest signal derived from dialogue. Adds to the referenced
+/// character's interest score.
 #[derive(Event, Debug, Clone)]
 pub struct InterestSignal {
     pub id: u32,
@@ -200,12 +200,6 @@ pub fn update_interest(
         .iter()
         .map(|character| (character.id, character.name.as_str()))
         .collect();
-    let mut names = names;
-    for (_, storylet) in storylets.iter() {
-        for (id, name) in &storylet.latent_links {
-            names.entry(*id).or_insert(name.as_str());
-        }
-    }
 
     for _ in 0..steps {
         interests.decay_all(rules.decay_per_tick);
@@ -233,9 +227,6 @@ pub fn update_interest(
             if interests.tier(character.id) >= InterestTier::Teaser {
                 let source = interests.score(character.id);
                 for target in &storylet.links {
-                    spread.push((*target, source * rules.spread_fraction));
-                }
-                for (target, _) in &storylet.latent_links {
                     spread.push((*target, source * rules.spread_fraction));
                 }
             }

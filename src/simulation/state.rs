@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use rand::Rng;
 
 use crate::characters::generation::{generate_population, GenerationRules, GENERATION_DATA_DIR};
+use crate::characters::traits::{CharacterTraits, TRAITS_DATA_DIR};
 use crate::simulation::actions::CurrentAction;
 use crate::simulation::location::{LocationRegistry, LOCATION_DATA_DIR};
 use crate::simulation::movement::Position;
@@ -32,10 +33,19 @@ pub struct Population {
 /// Loads the data-driven generation rules from disk.
 ///
 /// A load failure is fatal and reported with a clear message; there is no
-/// hard-coded fallback content.
-pub fn load_generation_rules() -> GenerationRules {
-    GenerationRules::load_from_dir(GENERATION_DATA_DIR)
+/// hard-coded fallback content. `traits` supplies the valid mood/goal sets.
+pub fn load_generation_rules(traits: &CharacterTraits) -> GenerationRules {
+    GenerationRules::load_from_dir(GENERATION_DATA_DIR, traits)
         .unwrap_or_else(|err| panic!("failed to load generation data: {err}"))
+}
+
+/// Loads the data-driven character trait tables from disk.
+///
+/// A load failure is fatal and reported with a clear message; there is no
+/// hard-coded fallback content.
+pub fn load_character_traits() -> CharacterTraits {
+    CharacterTraits::load_from_dir(TRAITS_DATA_DIR)
+        .unwrap_or_else(|err| panic!("failed to load character traits: {err}"))
 }
 
 /// Loads the data-driven town location registry from disk.
@@ -56,6 +66,7 @@ pub fn spawn_population(
     mut commands: Commands,
     config: Res<PopulationConfig>,
     rules: Res<GenerationRules>,
+    traits: Res<CharacterTraits>,
     locations: Res<LocationRegistry>,
     mut population: ResMut<Population>,
 ) {
@@ -68,9 +79,10 @@ pub fn spawn_population(
         .map(|location| Position::new(location.spawn.x, location.spawn.y, location.spawn.z))
         .collect();
 
-    for (index, character) in generate_population(config.total_characters, &mut rng, &rules)
-        .into_iter()
-        .enumerate()
+    for (index, character) in
+        generate_population(config.total_characters, &mut rng, &rules, &traits)
+            .into_iter()
+            .enumerate()
     {
         population.ids.push(character.id);
         let position = if character.id == 0 {

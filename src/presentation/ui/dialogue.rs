@@ -371,7 +371,7 @@ pub fn setup_chat_ui(mut commands: Commands) {
                 style: Style {
                     position_type: PositionType::Absolute,
                     left: Val::Px(10.0),
-                    top: Val::Px(210.0),
+                    top: Val::Px(224.0),
                     width: Val::Px(90.0),
                     height: Val::Px(34.0),
                     justify_content: JustifyContent::Center,

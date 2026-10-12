@@ -3,7 +3,7 @@
     "id": "genius",
     "high": ["intelligence"],
     "low": ["maturity", "likability"],
-    "mood": "Serious",
+    "mood": "Anxious",
     "goal": "Fame"
   },
   {
@@ -18,20 +18,20 @@
     "high": ["quirky"],
     "low": ["maturity"],
     "mood": "Playful",
-    "goal": "BetterRelationships"
+    "goal": "Belonging"
   },
   {
     "id": "brooder",
     "high": ["intelligence"],
     "low": ["quirky", "cool"],
     "mood": "Brooding",
-    "goal": "HigherPayingJob"
+    "goal": "Curiosity"
   },
   {
     "id": "socialite",
     "high": ["likability", "cool"],
     "low": ["agency"],
     "mood": "Joyful",
-    "goal": "BetterRelationships"
+    "goal": "Love"
   }
 ]

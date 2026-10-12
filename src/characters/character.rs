@@ -195,24 +195,69 @@ impl LifeTier {
 }
 
 /// Short-term emotional state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mood {
     Playful,
     Brooding,
     Sad,
-    Serious,
+    Anxious,
     Content,
     Joyful,
     Aggressive,
 }
 
+impl Mood {
+    /// Resolves the mood from an id key (case-insensitive), if valid.
+    ///
+    /// Keys mirror the ids authored in `data/personalities/traits.json`.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.to_ascii_lowercase().as_str() {
+            "playful" => Some(Mood::Playful),
+            "brooding" => Some(Mood::Brooding),
+            "sad" => Some(Mood::Sad),
+            "anxious" => Some(Mood::Anxious),
+            "content" => Some(Mood::Content),
+            "joyful" => Some(Mood::Joyful),
+            "aggressive" => Some(Mood::Aggressive),
+            _ => None,
+        }
+    }
+}
+
 /// Long-term personal goal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Goal {
-    BetterRelationships,
-    HigherPayingJob,
     Revenge,
     Fame,
+    Escape,
+    Belonging,
+    Redemption,
+    Curiosity,
+    Survival,
+    Protection,
+    Legacy,
+    Love,
+}
+
+impl Goal {
+    /// Resolves the goal from an id key (case-insensitive), if valid.
+    ///
+    /// Keys mirror the ids authored in `data/personalities/traits.json`.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.to_ascii_lowercase().as_str() {
+            "revenge" => Some(Goal::Revenge),
+            "fame" => Some(Goal::Fame),
+            "escape" => Some(Goal::Escape),
+            "belonging" => Some(Goal::Belonging),
+            "redemption" => Some(Goal::Redemption),
+            "curiosity" => Some(Goal::Curiosity),
+            "survival" => Some(Goal::Survival),
+            "protection" => Some(Goal::Protection),
+            "legacy" => Some(Goal::Legacy),
+            "love" => Some(Goal::Love),
+            _ => None,
+        }
+    }
 }
 
 /// How detailed a character's generated identity is.

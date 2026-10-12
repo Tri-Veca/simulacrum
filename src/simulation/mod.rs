@@ -18,7 +18,10 @@ use crate::simulation::actions::{ActionBalance, ActionRules};
 use crate::simulation::movement::{LocationArrived, PathToLocation};
 use crate::simulation::needs::NeedsRules;
 use crate::simulation::relationships::{RelationshipRules, Relationships};
-use crate::simulation::state::{load_location_registry, Population, PopulationConfig};
+use crate::simulation::state::{
+    load_character_traits, load_generation_rules, load_location_registry, Population,
+    PopulationConfig,
+};
 use crate::simulation::time::GameTime;
 
 /// Owns and advances all authoritative simulation state.
@@ -26,7 +29,9 @@ pub struct SimulationPlugin;
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(state::load_generation_rules())
+        let traits = load_character_traits();
+        app.insert_resource(traits.clone())
+            .insert_resource(load_generation_rules(&traits))
             .insert_resource(load_location_registry())
             .init_resource::<NeedsRules>()
             .init_resource::<GameTime>()

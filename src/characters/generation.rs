@@ -14,6 +14,10 @@ use crate::characters::character::{
     BackgroundSystems, Character, CharacterKind, CoreStats, Goal, Health, Mood, CORE_STAT_MAX,
 };
 use crate::characters::personality::MyersBriggs;
+use crate::characters::traits::CharacterTraits;
+
+#[cfg(test)]
+use crate::characters::traits::test_traits;
 
 /// Directory (relative to the working directory) that holds generation content.
 pub const GENERATION_DATA_DIR: &str = "data/characters";
@@ -158,7 +162,13 @@ struct RawCaricature {
 
 impl GenerationRules {
     /// Loads and validates all generation content from `dir`.
-    pub fn load_from_dir(dir: impl AsRef<Path>) -> Result<Self, GenerationDataError> {
+    ///
+    /// `traits` supplies the valid mood/goal sets that caricature templates are
+    /// validated against.
+    pub fn load_from_dir(
+        dir: impl AsRef<Path>,
+        traits: &CharacterTraits,
+    ) -> Result<Self, GenerationDataError> {
         let dir = dir.as_ref();
 
         let raw_generation: RawGeneration = read_json(&dir.join("generation.json"))?;
@@ -187,7 +197,7 @@ impl GenerationRules {
 
         let mut caricatures = Vec::with_capacity(raw_caricatures.len());
         for raw in raw_caricatures {
-            caricatures.push(validated_caricature(raw)?);
+            caricatures.push(validated_caricature(raw, traits)?);
         }
 
         Ok(Self {
@@ -242,7 +252,10 @@ fn validated_profile(
     })
 }
 
-fn validated_caricature(raw: RawCaricature) -> Result<CaricatureTemplate, GenerationDataError> {
+fn validated_caricature(
+    raw: RawCaricature,
+    traits: &CharacterTraits,
+) -> Result<CaricatureTemplate, GenerationDataError> {
     let high_stats = parse_stats(&raw.high).map_err(|key| {
         error(format!(
             "caricatures.json: template '{}' has unknown high stat '{key}'",
@@ -263,13 +276,13 @@ fn validated_caricature(raw: RawCaricature) -> Result<CaricatureTemplate, Genera
         )));
     }
 
-    let mood = parse_mood(&raw.mood).ok_or_else(|| {
+    let mood = traits.parse_mood(&raw.mood).ok_or_else(|| {
         error(format!(
             "caricatures.json: template '{}' has unknown mood '{}'",
             raw.id, raw.mood
         ))
     })?;
-    let goal = parse_goal(&raw.goal).ok_or_else(|| {
+    let goal = traits.parse_goal(&raw.goal).ok_or_else(|| {
         error(format!(
             "caricatures.json: template '{}' has unknown goal '{}'",
             raw.id, raw.goal
@@ -291,31 +304,13 @@ fn parse_stats(keys: &[String]) -> Result<Vec<CoreStat>, String> {
         .collect()
 }
 
-fn parse_mood(value: &str) -> Option<Mood> {
-    match value.to_ascii_lowercase().as_str() {
-        "playful" => Some(Mood::Playful),
-        "brooding" => Some(Mood::Brooding),
-        "sad" => Some(Mood::Sad),
-        "serious" => Some(Mood::Serious),
-        "content" => Some(Mood::Content),
-        "joyful" => Some(Mood::Joyful),
-        "aggressive" => Some(Mood::Aggressive),
-        _ => None,
-    }
-}
-
-fn parse_goal(value: &str) -> Option<Goal> {
-    match value.to_ascii_lowercase().as_str() {
-        "betterrelationships" => Some(Goal::BetterRelationships),
-        "higherpayingjob" => Some(Goal::HigherPayingJob),
-        "revenge" => Some(Goal::Revenge),
-        "fame" => Some(Goal::Fame),
-        _ => None,
-    }
-}
-
 /// Generates a valid player character with balanced stats.
-pub fn generate_player(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Character {
+pub fn generate_player(
+    id: u32,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    traits: &CharacterTraits,
+) -> Character {
     let stats = core_stats_from(profile_core_values(rng, &rules.player, true));
     let background = BackgroundSystems::new(
         rules.player.background(rng),
@@ -331,18 +326,23 @@ pub fn generate_player(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> 
         stats,
         health: Health::new(100.0),
         background,
-        mood: random_mood(rng),
-        goal: random_goal(rng),
+        mood: traits.random_mood(rng),
+        goal: traits.random_goal(rng),
         personality: MyersBriggs::random(rng),
     }
 }
 
 /// Generates a single NPC, applying the caricature ratio.
-pub fn generate_npc(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Character {
+pub fn generate_npc(
+    id: u32,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    traits: &CharacterTraits,
+) -> Character {
     if rng.gen::<f32>() < rules.caricature_ratio {
-        generate_caricature(id, rng, rules)
+        generate_caricature(id, rng, rules, traits)
     } else {
-        generate_nuanced(id, rng, rules)
+        generate_nuanced(id, rng, rules, traits)
     }
 }
 
@@ -351,20 +351,26 @@ pub fn generate_population(
     count: usize,
     rng: &mut impl Rng,
     rules: &GenerationRules,
+    traits: &CharacterTraits,
 ) -> Vec<Character> {
     let mut population = Vec::with_capacity(count);
     if count == 0 {
         return population;
     }
-    population.push(generate_player(0, rng, rules));
+    population.push(generate_player(0, rng, rules, traits));
     for id in 1..count as u32 {
-        population.push(generate_npc(id, rng, rules));
+        population.push(generate_npc(id, rng, rules, traits));
     }
     population
 }
 
 /// A shallow caricature built from a data-defined template.
-fn generate_caricature(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Character {
+fn generate_caricature(
+    id: u32,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    _traits: &CharacterTraits,
+) -> Character {
     let template = &rules.caricatures[rng.gen_range(0..rules.caricatures.len())];
 
     let mut values = profile_core_values(rng, &rules.npc, false);
@@ -396,7 +402,12 @@ fn generate_caricature(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> 
 }
 
 /// A nuanced NPC using the full stat range.
-fn generate_nuanced(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Character {
+fn generate_nuanced(
+    id: u32,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    traits: &CharacterTraits,
+) -> Character {
     let stats = core_stats_from(profile_core_values(rng, &rules.npc, false));
     let background = BackgroundSystems::new(
         rules.npc.background(rng),
@@ -412,8 +423,8 @@ fn generate_nuanced(id: u32, rng: &mut impl Rng, rules: &GenerationRules) -> Cha
         stats,
         health: Health::new(100.0),
         background,
-        mood: random_mood(rng),
-        goal: random_goal(rng),
+        mood: traits.random_mood(rng),
+        goal: traits.random_goal(rng),
         personality: MyersBriggs::random(rng),
     }
 }
@@ -436,29 +447,6 @@ fn core_stats_from(values: [u8; 6]) -> CoreStats {
     )
 }
 
-fn random_mood(rng: &mut impl Rng) -> Mood {
-    const MOODS: [Mood; 7] = [
-        Mood::Playful,
-        Mood::Brooding,
-        Mood::Sad,
-        Mood::Serious,
-        Mood::Content,
-        Mood::Joyful,
-        Mood::Aggressive,
-    ];
-    MOODS[rng.gen_range(0..MOODS.len())]
-}
-
-fn random_goal(rng: &mut impl Rng) -> Goal {
-    const GOALS: [Goal; 4] = [
-        Goal::BetterRelationships,
-        Goal::HigherPayingJob,
-        Goal::Revenge,
-        Goal::Fame,
-    ];
-    GOALS[rng.gen_range(0..GOALS.len())]
-}
-
 /// Builds a procedural name from the loaded name pools.
 fn generate_name(rng: &mut impl Rng, names: &NameData) -> String {
     let first = &names.first_names[rng.gen_range(0..names.first_names.len())];
@@ -469,7 +457,8 @@ fn generate_name(rng: &mut impl Rng, names: &NameData) -> String {
 /// Loads the real generation content. Used by tests across the crate.
 #[cfg(test)]
 pub(crate) fn test_rules() -> GenerationRules {
-    GenerationRules::load_from_dir(GENERATION_DATA_DIR)
+    let traits = test_traits();
+    GenerationRules::load_from_dir(GENERATION_DATA_DIR, &traits)
         .expect("test generation data in data/characters should load")
 }
 
@@ -489,15 +478,17 @@ mod tests {
 
     #[test]
     fn missing_data_directory_is_an_error() {
-        assert!(GenerationRules::load_from_dir("data/definitely_missing").is_err());
+        let traits = test_traits();
+        assert!(GenerationRules::load_from_dir("data/definitely_missing", &traits).is_err());
     }
 
     #[test]
     fn generated_values_respect_ranges() {
         let rules = test_rules();
+        let traits = test_traits();
         let mut rng = StdRng::seed_from_u64(42);
 
-        for character in generate_population(200, &mut rng, &rules) {
+        for character in generate_population(200, &mut rng, &rules, &traits) {
             let stats = character.stats;
             for value in [
                 stats.intelligence,
@@ -521,8 +512,9 @@ mod tests {
     #[test]
     fn population_contains_exactly_one_player() {
         let rules = test_rules();
+        let traits = test_traits();
         let mut rng = StdRng::seed_from_u64(1);
-        let population = generate_population(50, &mut rng, &rules);
+        let population = generate_population(50, &mut rng, &rules, &traits);
 
         assert_eq!(population.len(), 50);
         assert_eq!(
@@ -537,11 +529,12 @@ mod tests {
     #[test]
     fn caricature_ratio_is_roughly_a_quarter() {
         let rules = test_rules();
+        let traits = test_traits();
         let ratio = rules.caricature_ratio;
         let mut rng = StdRng::seed_from_u64(7);
         let total = 4000;
         let caricatures = (0..total)
-            .filter(|_| generate_npc(1, &mut rng, &rules).kind == CharacterKind::Caricature)
+            .filter(|_| generate_npc(1, &mut rng, &rules, &traits).kind == CharacterKind::Caricature)
             .count();
         let observed = caricatures as f32 / total as f32;
         assert!(

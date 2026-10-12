@@ -3,3 +3,4 @@
 pub mod character;
 pub mod generation;
 pub mod personality;
+pub mod traits;

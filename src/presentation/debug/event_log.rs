@@ -20,7 +20,7 @@ pub struct EventLog {
 #[derive(Component)]
 pub struct EventLogText;
 
-/// Creates the event log panel in the bottom-left corner.
+/// Creates the event log panel in the bottom-right corner.
 pub fn setup_event_log(mut commands: Commands) {
     commands.spawn((
         TextBundle::from_section(
@@ -33,7 +33,7 @@ pub fn setup_event_log(mut commands: Commands) {
         .with_style(Style {
             position_type: PositionType::Absolute,
             bottom: Val::Px(10.0),
-            left: Val::Px(10.0),
+            right: Val::Px(10.0),
             ..default()
         }),
         EventLogText,

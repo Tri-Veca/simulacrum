@@ -5,12 +5,14 @@
 //! it never mutates authoritative state. Generation runs on a dedicated worker
 //! thread so a slow model can never stall a frame.
 
+use std::collections::HashMap;
 use std::sync::mpsc;
 use std::sync::Mutex;
 
 use bevy::prelude::*;
 
-use crate::characters::character::Character;
+use crate::characters::character::{Character, CharacterKind};
+use crate::characters::traits::CharacterTraits;
 use crate::dialogue::context;
 use crate::dialogue::conversation::Conversations;
 use crate::infrastructure::llm::provider::select_bark_provider;
@@ -18,14 +20,8 @@ use crate::infrastructure::llm::request::{
     BarkKind, BarkRequest, ConversationBeat, DepthLevel, SpeakerKind,
 };
 use crate::infrastructure::llm::ModelConfig;
-use crate::narrative::interest::{InterestMap, InterestSignal};
+use crate::narrative::interest::InterestMap;
 use crate::narrative::storylet::Storylet;
-
-/// Interest added when a character mentions an unspawned story link by name.
-///
-/// Below a direct player interaction but above passive decay, so repeated
-/// gossip accumulates toward the spawn threshold.
-pub const UNSPAWNED_MENTION_WEIGHT: f32 = 0.3;
 
 /// Runtime dialogue configuration.
 #[derive(Resource, Debug, Clone)]
@@ -199,6 +195,7 @@ pub fn emit_barks_on_request(
     service: Res<BarkService>,
     interests: Res<InterestMap>,
     overrides: Res<DialogueDevOverrides>,
+    traits: Res<CharacterTraits>,
     mut conversations: ResMut<Conversations>,
     characters: Query<(&Character, Option<&Storylet>)>,
     mut seed: Local<u64>,
@@ -238,10 +235,11 @@ pub fn emit_barks_on_request(
         let bark_request = context::build_bark_request(
             character,
             storylet,
+            spawned_link_names(&characters, storylet),
             request.kind,
             depth,
             kind_of_character,
-            context::tone_register(character),
+            context::tone_register(&traits, character),
             None,
             memory,
             turn_index,
@@ -260,6 +258,7 @@ pub fn emit_player_barks(
     service: Res<BarkService>,
     interests: Res<InterestMap>,
     overrides: Res<DialogueDevOverrides>,
+    traits: Res<CharacterTraits>,
     mut conversations: ResMut<Conversations>,
     characters: Query<(&Character, Option<&Storylet>)>,
     mut seed: Local<u64>,
@@ -305,10 +304,11 @@ pub fn emit_player_barks(
         let bark_request = context::build_bark_request(
             character,
             storylet,
+            spawned_link_names(&characters, storylet),
             BarkKind::PlayerMessage,
             depth,
             kind_of_character,
-            context::tone_register(character),
+            context::tone_register(&traits, character),
             Some(message.text.clone()),
             memory,
             turn_index,
@@ -363,83 +363,48 @@ pub fn collect_emitted_barks(
     }
 }
 
-/// Turns gossip about an unspawned story link into a player-interest signal.
+/// How characters refer to the player until the player creator exists.
+const PLAYER_REFERENCE: &str = "[Player Character]";
+
+/// Names of a storylet's links, resolved against the live population.
 ///
-/// After a character speaks, any name from their story links that is not a live
-/// spawned entity is flagged to the narrative interest system, so sustained
-/// pursuit of that name builds pressure toward spawning them.
-pub fn signal_unspawned_mentions(
-    mut emitted: EventReader<BarkEmitted>,
-    characters: Query<&Character>,
-    storylets: Query<(&Character, &Storylet)>,
-    mut signals: EventWriter<InterestSignal>,
-) {
-    for event in emitted.read() {
-        let Some((_, storylet)) = storylets
-            .iter()
-            .find(|(character, _)| character.id == event.speaker_id)
-        else {
-            continue;
-        };
-
-        for (link_id, name) in &storylet.latent_links {
-            // Only unspawned references count; a live entity is already known.
-            if characters.iter().any(|character| character.id == *link_id) {
-                continue;
-            }
-            if event
-                .bubbles
-                .iter()
-                .any(|bubble| mentions_name(bubble, name))
-            {
-                signals.send(InterestSignal {
-                    id: *link_id,
-                    weight: UNSPAWNED_MENTION_WEIGHT,
-                });
-            }
-        }
+/// Links are drawn from spawned character ids only (see `storylet.rs`), so
+/// characters can only ever name people who are actually in the world. The
+/// player, whose name is still a generated placeholder, is always addressed as
+/// [`PLAYER_REFERENCE`] — to be replaced by the player creator's chosen name.
+fn spawned_link_names(
+    characters: &Query<(&Character, Option<&Storylet>)>,
+    storylet: Option<&Storylet>,
+) -> Vec<String> {
+    let Some(storylet) = storylet else {
+        return Vec::new();
+    };
+    if storylet.links.is_empty() {
+        return Vec::new();
     }
-}
-
-/// Whether `bubble` mentions `name` (full name or first name as a whole word).
-fn mentions_name(bubble: &str, name: &str) -> bool {
-    let bubble = bubble.to_lowercase();
-    let name = name.to_lowercase();
-    if bubble.contains(&name) {
-        return true;
-    }
-    match name.split_whitespace().next() {
-        Some(first) if first.chars().count() >= 3 => contains_word(&bubble, first),
-        _ => false,
-    }
-}
-
-/// Whole-word substring test (ASCII alphanumeric word boundaries).
-fn contains_word(haystack: &str, needle: &str) -> bool {
-    let mut start = 0;
-    while let Some(index) = haystack[start..].find(needle) {
-        let absolute = start + index;
-        let before_ok = !haystack[..absolute]
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric());
-        let end = absolute + needle.len();
-        let after_ok = !haystack[end..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric());
-        if before_ok && after_ok {
-            return true;
-        }
-        start = absolute + needle.len();
-    }
-    false
+    let names: HashMap<u32, &str> = characters
+        .iter()
+        .map(|(character, _)| {
+            let name = if character.kind == CharacterKind::Player {
+                PLAYER_REFERENCE
+            } else {
+                character.name.as_str()
+            };
+            (character.id, name)
+        })
+        .collect();
+    storylet
+        .links
+        .iter()
+        .filter_map(|id| names.get(id).copied().map(str::to_owned))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::characters::generation::{generate_player, test_rules};
+    use crate::characters::traits::test_traits;
     use crate::infrastructure::llm::provider::MockProvider;
     use crate::infrastructure::llm::request::BarkFacts;
     use crate::narrative::storylet::Storylet;
@@ -503,6 +468,7 @@ mod tests {
             .init_resource::<DialogueDevOverrides>()
             .init_resource::<Conversations>()
             .init_resource::<EmittedCount>()
+            .insert_resource(test_traits())
             .insert_resource(BarkService::new(Box::new(
                 crate::infrastructure::llm::provider::MockProvider,
             )))
@@ -514,7 +480,7 @@ mod tests {
             );
 
         let mut rng = StdRng::seed_from_u64(1);
-        let character = generate_player(0, &mut rng, &test_rules());
+        let character = generate_player(0, &mut rng, &test_rules(), &test_traits());
         app.world
             .insert_resource(crate::narrative::interest::InterestMap::default());
         app.world.spawn((
@@ -524,7 +490,6 @@ mod tests {
                 obstacle: "a secret debt".to_string(),
                 secret: "a hidden rival".to_string(),
                 links: Vec::new(),
-                latent_links: Vec::new(),
             },
         ));
 
@@ -548,6 +513,7 @@ mod tests {
             .init_resource::<DialogueDevOverrides>()
             .init_resource::<Conversations>()
             .init_resource::<EmittedCount>()
+            .insert_resource(test_traits())
             .insert_resource(BarkService::new(Box::new(MockProvider)))
             .add_event::<PlayerMessage>()
             .add_event::<BarkEmitted>()
@@ -557,7 +523,7 @@ mod tests {
             );
 
         let mut rng = StdRng::seed_from_u64(1);
-        let character = generate_player(0, &mut rng, &test_rules());
+        let character = generate_player(0, &mut rng, &test_rules(), &test_traits());
         app.world
             .insert_resource(crate::narrative::interest::InterestMap::default());
         app.world.spawn((
@@ -567,7 +533,6 @@ mod tests {
                 obstacle: "a secret debt".to_string(),
                 secret: "a hidden rival".to_string(),
                 links: Vec::new(),
-                latent_links: Vec::new(),
             },
         ));
 
@@ -587,63 +552,5 @@ mod tests {
         let conversation = conversations.get(0).expect("conversation should exist");
         let beats = conversation.memory_beats(6);
         assert!(beats.iter().any(|beat| beat.speaker == "Player"));
-    }
-
-    #[derive(Resource, Default)]
-    struct SignalCount(usize);
-
-    fn count_signals(mut events: EventReader<InterestSignal>, mut count: ResMut<SignalCount>) {
-        for _ in events.read() {
-            count.0 += 1;
-        }
-    }
-
-    #[test]
-    fn mentions_name_matches_full_or_first_name() {
-        assert!(mentions_name(
-            "You should meet Eleanor Vale.",
-            "Eleanor Vale"
-        ));
-        assert!(mentions_name("Eleanor is trouble.", "Eleanor Vale"));
-        assert!(!mentions_name(
-            "That's elementary, my dear.",
-            "Eleanor Vale"
-        ));
-        assert!(!mentions_name("Elena is here.", "Eleanor Vale"));
-    }
-
-    #[test]
-    fn mentioning_an_unspawned_link_emits_an_interest_signal() {
-        let mut app = App::new();
-        app.add_event::<BarkEmitted>()
-            .add_event::<InterestSignal>()
-            .init_resource::<SignalCount>()
-            .add_systems(Update, (signal_unspawned_mentions, count_signals).chain());
-
-        let mut rng = StdRng::seed_from_u64(1);
-        let character = generate_player(0, &mut rng, &test_rules());
-        let speaker_id = character.id;
-        app.world.spawn((
-            character,
-            Storylet {
-                want: "a quiet life".to_string(),
-                obstacle: "a secret debt".to_string(),
-                secret: "a hidden rival".to_string(),
-                links: Vec::new(),
-                latent_links: vec![(
-                    crate::narrative::storylet::LATENT_ID_BASE,
-                    "Eleanor Vale".to_string(),
-                )],
-            },
-        ));
-
-        app.world.send_event(BarkEmitted {
-            speaker_id,
-            speaker_name: "Test".to_string(),
-            bubbles: vec!["You should talk to Eleanor Vale.".to_string()],
-        });
-        app.update();
-
-        assert_eq!(app.world.resource::<SignalCount>().0, 1);
     }
 }

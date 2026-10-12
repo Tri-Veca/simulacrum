@@ -46,7 +46,6 @@ impl Plugin for DialoguePlugin {
                     dialogue::emit_barks_on_request,
                     dialogue::emit_player_barks,
                     dialogue::collect_emitted_barks,
-                    dialogue::signal_unspawned_mentions,
                     location::log_location_arrivals,
                     location::capture_location_proposals,
                     location::resolve_location_paths,

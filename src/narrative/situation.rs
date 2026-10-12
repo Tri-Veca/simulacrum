@@ -16,8 +16,8 @@ pub fn story_pressure(character: &Character) -> f32 {
     let mood_weight = match character.mood {
         Mood::Aggressive => 1.0,
         Mood::Brooding => 0.9,
+        Mood::Anxious => 0.8,
         Mood::Sad => 0.8,
-        Mood::Serious => 0.6,
         Mood::Playful => 0.4,
         Mood::Content => 0.25,
         Mood::Joyful => 0.15,
@@ -31,12 +31,13 @@ mod tests {
     use super::*;
     use crate::characters::character::BackgroundSystems;
     use crate::characters::generation::{generate_player, test_rules};
+    use crate::characters::traits::test_traits;
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 
     fn character_with(stress: f32, joy: f32, mood: Mood) -> Character {
         let mut rng = StdRng::seed_from_u64(9);
-        let mut character = generate_player(0, &mut rng, &test_rules());
+        let mut character = generate_player(0, &mut rng, &test_rules(), &test_traits());
         character.background = BackgroundSystems::new(joy, 3.0, stress, 3.0);
         character.mood = mood;
         character

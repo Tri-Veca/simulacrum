@@ -1,0 +1,37 @@
+{
+  "moods": [
+    { "id": "playful", "label": "Playful", "tone": "light, dry and playful" },
+    { "id": "brooding", "label": "Brooding", "tone": "reticent, precise, watchful" },
+    { "id": "sad", "label": "Sad", "tone": "quiet, sometimes trailing off" },
+    { "id": "anxious", "label": "Anxious", "tone": "tight, quick, searching" },
+    { "id": "content", "label": "Content", "tone": "warm, present, easy" },
+    { "id": "joyful", "label": "Joyful", "tone": "warm and bright" },
+    { "id": "aggressive", "label": "Aggressive", "tone": "short, clipped, direct" }
+  ],
+  "goals": [
+    { "id": "revenge", "label": "Revenge" },
+    { "id": "fame", "label": "Fame" },
+    { "id": "escape", "label": "Escape" },
+    { "id": "belonging", "label": "Belonging" },
+    { "id": "redemption", "label": "Redemption" },
+    { "id": "curiosity", "label": "Curiosity" },
+    { "id": "survival", "label": "Survival" },
+    { "id": "protection", "label": "Protection" },
+    { "id": "legacy", "label": "Legacy" },
+    { "id": "love", "label": "Love" }
+  ],
+  "secrets": [
+    { "id": "hidden-love", "text": "secretly in love with someone nearby" },
+    { "id": "past-crime", "text": "hiding a past crime" },
+    { "id": "silent-exit", "text": "planning to leave without saying goodbye" },
+    { "id": "false-name", "text": "living under a false name" },
+    { "id": "envious-sabotage", "text": "sabotaging a friend out of envy" },
+    { "id": "terminal-diagnosis", "text": "carrying a terminal diagnosis" },
+    { "id": "secret-funder", "text": "secretly funding a rival" },
+    { "id": "damning-journal", "text": "keeping a journal that would destroy someone if found" },
+    { "id": "rooting-for-failure", "text": "rooting for someone to fail" },
+    { "id": "forbidden-contact", "text": "in contact with someone they're supposed to be done with" },
+    { "id": "secretly-happy", "text": "happier than they let on" },
+    { "id": "hiding-collapse", "text": "slowly falling apart and hiding it perfectly" }
+  ]
+}
