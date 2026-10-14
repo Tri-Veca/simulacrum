@@ -4,7 +4,129 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions map to the
 milestones in `ROADMAP.md`.
 
-## [Unreleased] — v0.4 Dialogue (status: undecided)
+## [Unreleased] — v0.5 Character Creation & Life Loop
+### Added
+
+- **Home (main menu) screen** (`presentation/ui/menu.rs`, art under
+  `assets/UI/Screens/Home/`): a light "Animus-like" title screen behind
+  `GamePhase::MainMenu`, which is now the launch state. It maps
+  `home_screen_bg.png` to the full-window background,
+  `simulacrum_logo_home_screen.png` to the title, and `home_screen_button.png`
+  to all four slanted buttons (Create World, Worlds, Options, Quit), with a
+  generated radial vignette and outlined labels. One `UiScale`
+  (`min(w/1920, h/1080)`) scales the 1920×1080 baseline design space to 1080p,
+  1440p, and 2160p while the background fills non-16:9 windows. Buttons have
+  hover/selected/pressed states plus keyboard and gamepad navigation; **Create
+  World** enters the create-world flow, **Quit** exits, and **Options**
+  is an inert TODO.
+- **Multi-screen menu flow** (`presentation/ui/`): a shared design module
+  (`design.rs`) gives every screen the same chrome (near-white background,
+  radial vignette, dark heading, slanted buttons) and a `UiScale` of
+  `min(w/1920, h/1080)`. New screens: **Worlds** (lists created world instances;
+  in-memory until v0.8 persistence), **Create World** (five region slots — the
+  town plus four locked "coming soon" slots), and **Game Mode** (Story/Easy/
+  Normal/Hard). Flow is now Home → Create World → Mode → Creator → Play; each
+  screen spawns on `OnEnter` and despawns on `OnExit`.
+- **Rewritten character creator** (`presentation/ui/creator.rs`): two tabs over a
+  live 3D preview. **Appearance** cycles Body Type, Skin, Hair, Eyes, Features,
+  and Clothes; **Stats** allocates 18 points across the six core stats with a
+  name field and a Myers-Briggs **dropdown** (all 16 types from
+  `docs/design/myers-briggs-map.md`). Every +/− control is a 30%-scale menu
+  button (102×24). Appearance options are data-driven
+  (`data/appearance/appearance.json`, `characters/appearance.rs`).
+- **Live character preview** (`presentation/preview.rs`): a dedicated camera
+  draws the shared MakeHuman mesh (`assets/characters/basic_human_2.glb`, the
+  hm08 body — see `assets/characters/CREDITS.md`) on its own render layer into the
+  creator's preview rectangle (above the UI via a viewport). Body type and height
+  scale the rig; existing skin/clothes/hair materials are recoloured when present.
+  The seam for a morph-capable mesh is marked in `sync_preview_model`, where
+  `Appearance.morphs` would become `MorphWeights`. Appearance stores the six
+  categorical option ids on `Appearance` (`value`/`set_value`).
+- **Player is the 3D character** (`presentation/world/spawning.rs`): the player
+  entity now renders the shared MakeHuman model
+  (`assets/characters/basic_human_2_t_pose_anims.glb`) instead of a capsule; NPCs
+  keep capsules. The model's materials are normalised (opaque + back-face culling,
+  alpha mask for hair-like cut-outs), it faces away from the follow camera by
+  default, and movement stays authoritative in the simulation. Third-person WASD
+  control and the follow camera are unchanged.
+- **Retargeted player animations** (`presentation/world/spawning.rs`): the player
+  model carries Mixamo clips retargeted onto the hm08 rig, and an `AnimationPlayer`
+  on the named rig node plays the locomotion set — idle, walk, run, crouch, and
+  jump — selected by keyword and driven from the player's motion state, so the
+  character visibly moves instead of skating.
+- **Fixed:** the character creator's buttons did nothing — they carried a
+  `CreatorAction` component while the systems queried an unused `CreatorButton`
+  wrapper. The systems now read `CreatorAction` directly (regression test added),
+  so the tabs, stat +/−, Myers-Briggs dropdown, and **Begin Life** all respond.
+- **Starting conditions affect the spawn** (`simulation/state.rs`,
+  `data/regions/regions.json`): each condition carries an optional starting
+  `career` value, applied to the player's background on spawn, so an employed
+  downtown start and a between-jobs trailer-park start genuinely differ.
+- **Single serializable `CharacterConfig`** (`characters/creation.rs`): the one
+  struct the creator produces, that saves will store, and that spawns the player.
+  It validates the point budget and stat caps with clear errors. The six core
+  stats and Myers-Briggs types are now serde-serializable, and `Appearance`
+  carries a forward-compatible `morphs` vector for the shared skinned mesh.
+- **Region registry** (`simulation/region.rs`, `data/regions/regions.json`):
+  data-driven regions with a spawn point and starting conditions, loaded and
+  validated at startup with a fatal error on failure (ADR 0003). The town is the
+  only region in v0.5; v0.6 adds the rest.
+- **Game phase** (`simulation/state.rs`): the world now starts in
+  `GamePhase::CharacterCreation` and only spawns the population on
+  `OnEnter(GamePhase::Playing)`. Presentation emits a `PlayerConfirmed` request;
+  the simulation validates the config, stores `PlayerCreation`, and changes the
+  phase — preserving the simulation boundary (ADR 0001). The player spawns at
+  their chosen region/condition spawn point.
+- **Player controller** (`presentation/world/movement.rs`): a third-person
+  camera orbits and follows the player; WASD sends `PlayerMoveIntent` events and
+  the simulation applies them to the authoritative `Position`
+  (`simulation/movement.rs`), with sprint and a pause guard. `F3` toggles the
+  original free-fly debug camera. The player's bean turns to face travel.
+- **Smoke coverage**: headless tests prove that confirming a config starts the
+  world with that player, and that player input moves only the player and
+  respects the paused clock.
+
+### Fixed
+
+- **Nameplates now sit above NPC beans and stay put** (`presentation/ui/character.rs`):
+  `world_to_viewport` returns logical window pixels while UI positions are
+  `UiScale`-scaled, so the labels were offset and drifted as the camera moved. The
+  position is now divided by `UiScale`, anchored to the top of the bean (its head),
+  and horizontally centred.
+- **Player no longer sinks into the ground** (`presentation/world/spawning.rs`): the
+  model is raised by a small `PLAYER_Y_OFFSET` (0.08 world units) so the shoes
+  clear the floor.
+
+### Notes
+
+- The shared mesh is the MakeHuman hm08 body (`assets/characters/basic_human_2*.glb`;
+  see `assets/characters/CREDITS.md`). The T-pose export carries retargeted Mixamo
+  clips for the player; the creator preview uses the non-T-pose export. Driving
+  `MorphWeights` from `Appearance.morphs` (the `sync_preview_model` seam) is the
+  next step for body-shape customisation.
+- Permadeath and the rebirth life loop are **deferred** to a later increment; no
+  death or life-loop systems exist yet.
+- Hard mode rolls random stats but does not yet force a homeless/unemployed
+  starting condition; the player still picks region + condition.
+- The home-screen art is rendered at its native resolution with linear
+  filtering. Bevy 0.12 does not generate mipmaps for loaded images, so the
+  background/title/buttons rely on linear minification only; the button art
+  (339×80) is drawn into a 340×80 slot (a sub-pixel stretch).
+- `examples/menu_screenshots.rs` is a dev-only utility for capturing a chosen
+  screen at a chosen resolution (`... <out.png> [w] [h] [phase]`), used to verify
+  the 1080p/1440p/2160p scaling.
+- Screen headings use Bevy's default font: the project ships no serif TTF yet, so
+  the "dark serif title" of the home logo is not yet matched by the other screens.
+- The Worlds list is in-memory; there is not yet a path back to the main menu from
+  Play, so created worlds only appear on a later visit to Worlds.
+
+### Status: in progress
+
+v0.5 is in progress. Character creation, the multi-screen menu, the creator with
+live preview, and the animated in-game player are working. Permadeath and the
+rebirth life loop remain for a later increment.
+
+## [0.4.0] — 2026-10-13 — Dialogue & LLM Voice
 ### Added
 
 - **Rural American town greybox** (`presentation/world/spawning.rs`): the
@@ -158,25 +280,23 @@ milestones in `ROADMAP.md`.
   initial commit carries all work through v0.4; `models/` and `target/` are
   gitignored, and the repo is dual-licensed MIT/Apache-2.0.
 
-### Status: undecided
+### Status: complete
 
-v0.4 work is paused. The dialogue harness, player chat, breath-sized speech,
-GPU model (Qwen2.5-7B), and session logging are working and verified; worthwhile
-**next iterations were proposed but not started**: (1) a short-sentence preference
-rule to reduce staccato fragments, (2) monotonic depth (once Arc, stays Arc), and
-(3) cross-character "world memory" so the town gossips on its own. The v0.4
-milestone is deliberately **not marked complete or abandoned** — treat the scope
-above as a working snapshot pending the developer's next directive. See
-`docs/systems/dialogue-harness.md`, `docs/systems/dialogue.md`, and
-`docs/decisions/0004-llm-model-choice.md`.
+v0.4 is complete as of 2026-10-13. The dialogue harness, player chat,
+breath-sized speech, GPU model (Qwen2.5-7B), and session logging are working and
+verified. Three follow-up ideas were proposed during the milestone and remain
+**not started**, tracked for a later polish pass rather than blocking v0.5:
+(1) a short-sentence preference rule to reduce staccato fragments, (2) monotonic
+depth (once Arc, stays Arc), and (3) cross-character "world memory" so the town
+gossips on its own. See `docs/systems/dialogue-harness.md`,
+`docs/systems/dialogue.md`, and `docs/decisions/0004-llm-model-choice.md`.
 
-Still outstanding: story seeds link only to **spawned** characters, so beans
-name only people who actually exist in the world this version (see **Fixed**).
-A future version can reintroduce latent residents by adding a spawn path when a
-named-out-of-world link warrants it (the `InterestSignal` plumbing remains for
-that).
+Story seeds link only to **spawned** characters, so beans name only people who
+actually exist in the world this version (see **Fixed**). A future version can
+reintroduce latent residents by adding a spawn path when a named-out-of-world
+link warrants it (the `InterestSignal` plumbing remains for that).
 
-New observations from the 2026-10-10 pathing session (also undecided):
+New observations from the 2026-10-10 pathing session:
 
 - **Duplicate names observed live:** the player (id 0) and an NPC (id 5) were
   both generated as *Wren Rook*. Names come from the shared pools in

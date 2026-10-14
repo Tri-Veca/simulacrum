@@ -4,6 +4,7 @@
 //! presentation reads it to decide what to draw.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::characters::personality::MyersBriggs;
 
@@ -17,7 +18,7 @@ pub const BACKGROUND_MAX: f32 = 5.0;
 pub const HEALTH_MAX: f32 = 100.0;
 
 /// The six core stats, locked at character creation, each on a 0–10 scale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoreStats {
     pub intelligence: u8,
     pub maturity: u8,
@@ -45,6 +46,16 @@ impl CoreStats {
             cool: cool.min(CORE_STAT_MAX),
             quirky: quirky.min(CORE_STAT_MAX),
         }
+    }
+
+    /// Sum of the six stats, on a 0–60 scale.
+    pub fn total(&self) -> u32 {
+        (self.intelligence
+            + self.maturity
+            + self.agency
+            + self.likability
+            + self.cool
+            + self.quirky) as u32
     }
 
     /// Average of the six stats, in the 0.0–10.0 range.

@@ -5,18 +5,35 @@ pub mod spawning;
 
 use bevy::prelude::*;
 
-/// Spawns the greybox world and drives the camera.
+use crate::simulation::state::GamePhase;
+
+/// Spawns the greybox world and drives the camera and player.
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        // Visuals attach in `PostStartup` so the simulation's deferred character
-        // spawns have been applied to the world first.
-        app.add_systems(Startup, spawning::setup_greybox_town)
-            .add_systems(PostStartup, spawning::attach_bean_visuals)
+        app.init_resource::<movement::CameraMode>()
+            .init_resource::<movement::PlayerFacing>()
+            .init_resource::<movement::PlayerMotion>()
+            .add_systems(Startup, (spawning::setup_greybox_town, spawning::load_player_model))
             .add_systems(
                 Update,
-                (movement::free_camera_controller, spawning::sync_bean_visuals),
+                (
+                    movement::toggle_camera_mode,
+                    movement::camera_controller.run_if(in_state(GamePhase::Playing)),
+                    movement::player_movement_input.run_if(in_state(GamePhase::Playing)),
+                    (
+                        spawning::configure_player_model_materials,
+                        spawning::attach_player_model,
+                        spawning::sync_player_transform,
+                        spawning::attach_player_animation,
+                        spawning::drive_player_animation,
+                    )
+                        .chain()
+                        .run_if(in_state(GamePhase::Playing)),
+                    spawning::sync_bean_visuals,
+                    spawning::attach_bean_visuals,
+                ),
             );
     }
 }

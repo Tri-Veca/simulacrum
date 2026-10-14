@@ -577,7 +577,7 @@ pub fn dismiss_bark_on_click(
     }
 }
 
-fn key_to_char(key: KeyCode, shift: bool) -> Option<char> {
+pub(crate) fn key_to_char(key: KeyCode, shift: bool) -> Option<char> {
     // Bevy 0.12 names single letters as `A`..`Z`; parse from the Debug repr.
     let name = format!("{key:?}");
 
@@ -695,7 +695,6 @@ mod tests {
         assert_eq!(messages[0].character_id, 3);
         assert_eq!(messages[0].text, "hey there");
     }
-    use super::*;
 
     fn bark(bubbles: Vec<&str>) -> ActiveBark {
         ActiveBark::new(BarkEmitted {

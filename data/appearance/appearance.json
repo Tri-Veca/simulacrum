@@ -1,0 +1,32 @@
+[
+  {
+    "id": "body_type",
+    "label": "Body Type",
+    "options": ["Slim", "Average", "Athletic", "Heavy", "Tall", "Petite"]
+  },
+  {
+    "id": "skin",
+    "label": "Skin",
+    "options": ["Fair", "Light", "Medium", "Olive", "Tan", "Brown", "Deep"]
+  },
+  {
+    "id": "hair",
+    "label": "Hair",
+    "options": ["Bald", "Buzz", "Short", "Crop", "Bob", "Long", "Ponytail"]
+  },
+  {
+    "id": "eyes",
+    "label": "Eyes",
+    "options": ["Blue", "Green", "Hazel", "Brown", "Grey", "Amber"]
+  },
+  {
+    "id": "features",
+    "label": "Features",
+    "options": ["None", "Glasses", "Beard", "Mustache", "Freckles", "Scar"]
+  },
+  {
+    "id": "clothes",
+    "label": "Clothes",
+    "options": ["Casual", "Formal", "Athletic", "Work", "Punk", "Preppy"]
+  }
+]

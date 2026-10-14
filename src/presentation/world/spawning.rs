@@ -4,12 +4,21 @@
 //! presentation. Bean visuals are attached to character entities that the
 //! simulation owns; this module never creates or mutates character data.
 
+use bevy::animation::RepeatAnimation;
+use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use rand::Rng;
 
-use crate::characters::character::Character;
-use crate::presentation::world::movement::FreeCamera;
+use crate::characters::character::{Character, CharacterKind};
+use crate::presentation::preview::{configure_human_materials, pick_clip};
+use crate::presentation::world::movement::{FreeCamera, PlayerFacing, PlayerMotion};
 use crate::simulation::movement::Position;
+
+/// The in-game player model: the T-pose export with retargeted animations.
+pub const PLAYER_MODEL_PATH: &str = "characters/basic_human_2_t_pose_anims.glb";
+
+/// How far (world units) to raise the player model so the shoes clear the ground.
+pub const PLAYER_Y_OFFSET: f32 = 0.08;
 
 /// Marker component for a rendered bean character.
 #[derive(Component)]
@@ -446,7 +455,11 @@ pub fn attach_bean_visuals(
     );
 
     let mut rng = rand::thread_rng();
-    for (entity, _character, position) in &characters {
+    for (entity, character, position) in &characters {
+        // The player is drawn as the full MakeHuman model, not a capsule.
+        if character.kind == CharacterKind::Player {
+            continue;
+        }
         let color = Color::hsl(rng.gen_range(0.0..360.0), 0.6, 0.55);
         commands.entity(entity).insert((
             PbrBundle {
@@ -461,11 +474,208 @@ pub fn attach_bean_visuals(
 }
 
 /// Mirrors each bean's visual onto its authoritative [`Position`] (y is the
-/// capsule's mid-height so it sits on the ground).
+/// capsule's mid-height so it sits on the ground) and turns the player's bean to
+/// face its movement direction.
 pub fn sync_bean_visuals(
-    mut beans: Query<(&Position, &mut Transform), With<Bean>>,
+    facing: Res<PlayerFacing>,
+    mut beans: Query<(&Character, &Position, &mut Transform), With<Bean>>,
 ) {
-    for (position, mut transform) in &mut beans {
+    for (character, position, mut transform) in &mut beans {
         transform.translation = Vec3::new(position.x, BEAN_HEIGHT / 2.0, position.z);
+        if character.kind == CharacterKind::Player {
+            transform.rotation = Quat::from_rotation_y(facing.0);
+        }
+    }
+}
+
+/// Marker for the spawned player-model scene entity (the glTF scene container).
+#[derive(Component)]
+pub struct PlayerModelScene;
+
+/// Set on the scene container once we have looked for the animation root.
+#[derive(Component)]
+pub struct PlayerAnimationAttached;
+
+/// Marker for the entity that carries the player's `AnimationPlayer`.
+#[derive(Component)]
+pub struct PlayerModelAnimation;
+
+/// Marks the player entity that carries the full character model.
+#[derive(Component)]
+pub struct PlayerModel;
+
+/// The loaded base-mesh glTF used for the player's in-world model.
+#[derive(Resource, Default)]
+pub struct PlayerModelAssets {
+    pub gltf: Option<Handle<Gltf>>,
+    pub configured: bool,
+}
+
+/// Starts loading the shared player model.
+pub fn load_player_model(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.insert_resource(PlayerModelAssets {
+        gltf: Some(asset_server.load(PLAYER_MODEL_PATH)),
+        configured: false,
+    });
+}
+
+/// Normalises the player model's materials once the glTF has loaded.
+pub fn configure_player_model_materials(
+    mut assets: ResMut<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if assets.configured {
+        return;
+    }
+    let Some(handle) = assets.gltf.clone() else {
+        return;
+    };
+    let Some(gltf) = gltf_assets.get(&handle) else {
+        return;
+    };
+    configure_human_materials(&mut materials, gltf);
+    assets.configured = true;
+}
+
+/// Spawns the full character model as the player's visual (instead of a capsule).
+pub fn attach_player_model(
+    mut commands: Commands,
+    assets: Res<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    players: Query<(Entity, &Character), Without<PlayerModel>>,
+) {
+    let Some(handle) = assets.gltf.clone() else {
+        return;
+    };
+    let Some(gltf) = gltf_assets.get(&handle) else {
+        return;
+    };
+    let Some(scene) = gltf.scenes.first() else {
+        return;
+    };
+    for (entity, character) in &players {
+        if character.kind != CharacterKind::Player {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .insert((PlayerModel, SpatialBundle::default()))
+            .with_children(|parent| {
+                parent.spawn((
+                    SceneBundle {
+                        scene: scene.clone(),
+                        ..default()
+                    },
+                    PlayerModelScene,
+                ));
+            });
+        info!("player model attached to entity {entity:?} from {PLAYER_MODEL_PATH}");
+    }
+}
+
+/// Keeps the player entity on its authoritative position and facing.
+pub fn sync_player_transform(
+    facing: Res<PlayerFacing>,
+    mut players: Query<(&Character, &Position, &mut Transform), With<PlayerModel>>,
+) {
+    for (character, position, mut transform) in &mut players {
+        if character.kind != CharacterKind::Player {
+            continue;
+        }
+        transform.translation = Vec3::new(position.x, PLAYER_Y_OFFSET, position.z);
+        transform.rotation = Quat::from_rotation_y(facing.0);
+    }
+}
+
+/// Attaches an `AnimationPlayer` to the glTF node the clips target.
+///
+/// Bevy 0.12 resolves a clip's paths by name **down from the `AnimationPlayer`'s
+/// own entity**, whose `Name` must equal the clip's first path part. So we search
+/// the spawned scene for the node the clip is `compatible_with` and put the player
+/// there (a plain `SceneBundle` entity is unnamed, which is why it silently did
+/// nothing).
+pub fn attach_player_animation(
+    mut commands: Commands,
+    assets: Res<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    clips: Res<Assets<AnimationClip>>,
+    scenes: Query<Entity, (With<PlayerModelScene>, Without<PlayerAnimationAttached>)>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+) {
+    let Some(handle) = assets.gltf.clone() else {
+        return;
+    };
+    let Some(gltf) = gltf_assets.get(&handle) else {
+        return;
+    };
+    let Some(clip_handle) = gltf.named_animations.values().next().cloned() else {
+        return;
+    };
+    let Some(clip) = clips.get(&clip_handle) else {
+        return;
+    };
+    for root in &scenes {
+        commands.entity(root).insert(PlayerAnimationAttached);
+        let mut stack = vec![root];
+        while let Some(entity) = stack.pop() {
+            if let Ok(name) = names.get(entity) {
+                if clip.compatible_with(name) {
+                    commands
+                        .entity(entity)
+                        .insert((AnimationPlayer::default(), PlayerModelAnimation));
+                    info!("player animation attached on scene node '{}'", name.as_str());
+                    break;
+                }
+            }
+            if let Ok(kids) = children.get(entity) {
+                stack.extend(kids.iter().copied());
+            }
+        }
+    }
+}
+
+/// Plays idle / walk / run on the player model based on [`PlayerMotion`].
+///
+/// `AnimationPlayer::play` is a no-op if the requested clip is already playing,
+/// so switching clips does not restart them every frame.
+pub fn drive_player_animation(
+    motion: Res<PlayerMotion>,
+    assets: Res<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    mut players: Query<&mut AnimationPlayer, With<PlayerModelAnimation>>,
+    mut logged: Local<Option<String>>,
+) {
+    let Some(handle) = assets.gltf.clone() else {
+        return;
+    };
+    let Some(gltf) = gltf_assets.get(&handle) else {
+        return;
+    };
+    let clip = if motion.running {
+        pick_clip(gltf, &["run"]).or_else(|| pick_clip(gltf, &["walk"]))
+    } else if motion.moving {
+        pick_clip(gltf, &["walk"])
+    } else {
+        pick_clip(gltf, &["idle"])
+    };
+    let Some(clip) = clip else {
+        return;
+    };
+
+    let clip_name = gltf
+        .named_animations
+        .iter()
+        .find(|(_, h)| **h == clip)
+        .map(|(name, _)| name.clone());
+    if logged.as_ref() != clip_name.as_ref() {
+        info!("player locomotion clip -> {:?}", clip_name);
+        *logged = clip_name;
+    }
+
+    for mut player in &mut players {
+        player.play(clip.clone());
+        player.set_repeat(RepeatAnimation::Forever);
     }
 }

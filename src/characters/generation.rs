@@ -13,6 +13,7 @@ use serde::Deserialize;
 use crate::characters::character::{
     BackgroundSystems, Character, CharacterKind, CoreStats, Goal, Health, Mood, CORE_STAT_MAX,
 };
+use crate::characters::creation::CharacterConfig;
 use crate::characters::personality::MyersBriggs;
 use crate::characters::traits::CharacterTraits;
 
@@ -332,6 +333,44 @@ pub fn generate_player(
     }
 }
 
+/// Builds the player character from a validated [`CharacterConfig`].
+///
+/// The config supplies the chosen stats, personality, and name; an empty name
+/// is rolled from the name pools. Mood and goal are still drawn from the trait
+/// tables. Health and background systems start balanced.
+pub fn generate_player_from_config(
+    id: u32,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    traits: &CharacterTraits,
+    config: &CharacterConfig,
+) -> Character {
+    let name = if config.name.trim().is_empty() {
+        generate_name(rng, &rules.names)
+    } else {
+        config.name.trim().to_string()
+    };
+
+    let background = BackgroundSystems::new(
+        rules.player.background(rng),
+        rules.player.background(rng),
+        rules.player.background(rng),
+        rules.player.background(rng),
+    );
+
+    Character {
+        id,
+        name,
+        kind: CharacterKind::Player,
+        stats: config.stats,
+        health: Health::new(100.0),
+        background,
+        mood: traits.random_mood(rng),
+        goal: traits.random_goal(rng),
+        personality: config.personality,
+    }
+}
+
 /// Generates a single NPC, applying the caricature ratio.
 pub fn generate_npc(
     id: u32,
@@ -353,11 +392,27 @@ pub fn generate_population(
     rules: &GenerationRules,
     traits: &CharacterTraits,
 ) -> Vec<Character> {
+    generate_population_with(count, None, rng, rules, traits)
+}
+
+/// Generates a full population, building the player from `player_config` when
+/// one is supplied (falling back to the random balanced player otherwise).
+pub fn generate_population_with(
+    count: usize,
+    player_config: Option<&CharacterConfig>,
+    rng: &mut impl Rng,
+    rules: &GenerationRules,
+    traits: &CharacterTraits,
+) -> Vec<Character> {
     let mut population = Vec::with_capacity(count);
     if count == 0 {
         return population;
     }
-    population.push(generate_player(0, rng, rules, traits));
+    let player = match player_config {
+        Some(config) => generate_player_from_config(0, rng, rules, traits, config),
+        None => generate_player(0, rng, rules, traits),
+    };
+    population.push(player);
     for id in 1..count as u32 {
         population.push(generate_npc(id, rng, rules, traits));
     }
@@ -524,6 +579,47 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn player_from_config_uses_chosen_name_and_stats() {
+        use crate::characters::creation::CharacterConfig;
+        use crate::characters::personality::{
+            DecisionAxis, EnergyAxis, InformationAxis, LifestyleAxis, MyersBriggs,
+        };
+
+        let rules = test_rules();
+        let traits = test_traits();
+        let mut rng = StdRng::seed_from_u64(3);
+
+        let mut config = CharacterConfig::balanced();
+        config.name = "Wren Rook".to_string();
+        config.stats = CoreStats::new(5, 5, 4, 2, 1, 1);
+        config.personality = MyersBriggs {
+            energy: EnergyAxis::Extravert,
+            information: InformationAxis::Sensing,
+            decision: DecisionAxis::Thinking,
+            lifestyle: LifestyleAxis::Judging,
+        };
+        assert!(config.validate().is_ok());
+
+        let player = generate_player_from_config(0, &mut rng, &rules, &traits, &config);
+        assert_eq!(player.name, "Wren Rook");
+        assert_eq!(player.kind, CharacterKind::Player);
+        assert_eq!(player.stats, config.stats);
+        assert_eq!(player.personality.code(), "ESTJ");
+    }
+
+    #[test]
+    fn blank_config_name_rolls_from_pools() {
+        use crate::characters::creation::CharacterConfig;
+
+        let rules = test_rules();
+        let traits = test_traits();
+        let mut rng = StdRng::seed_from_u64(9);
+        let config = CharacterConfig::balanced();
+        let player = generate_player_from_config(0, &mut rng, &rules, &traits, &config);
+        assert!(player.name.contains(' '));
     }
 
     #[test]

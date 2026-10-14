@@ -11,12 +11,18 @@
 
 use bevy::prelude::*;
 
-use crate::characters::character::Character;
+use crate::characters::character::{Character, CharacterKind};
 use crate::simulation::location::LocationRegistry;
 use crate::simulation::time::GameTime;
 
 /// Walk speed in world units per second.
 pub const WALK_SPEED_UNITS_PER_SEC: f32 = 6.0;
+
+/// Player-controlled move speed in world units per second.
+pub const PLAYER_SPEED_UNITS_PER_SEC: f32 = 7.0;
+
+/// Player sprint speed in world units per second.
+pub const PLAYER_RUN_SPEED_UNITS_PER_SEC: f32 = 12.0;
 
 /// Distance at which a walk is considered complete.
 pub const ARRIVE_EPSILON: f32 = 0.35;
@@ -80,6 +86,67 @@ pub struct PathToLocation {
 pub struct LocationArrived {
     pub character_id: u32,
     pub location_id: String,
+}
+
+/// A frame of player movement input, in world-space XZ.
+///
+/// Sent by the presentation controller; the simulation is the only thing that
+/// turns it into a new [`Position`]. `dx`/`dz` are a direction (not a delta) and
+/// need not be normalized. Sending an intent cancels any in-progress location
+/// walk so manual control always wins.
+#[derive(Event, Debug, Clone, Copy)]
+pub struct PlayerMoveIntent {
+    pub dx: f32,
+    pub dz: f32,
+    /// Whether the player is sprinting.
+    pub run: bool,
+}
+
+/// Applies the latest player movement intent to the player's authoritative
+/// position, at [`PLAYER_SPEED_UNITS_PER_SEC`].
+///
+/// Follows the sim clock: when the game is paused, the player does not move.
+pub fn apply_player_move_intent(
+    mut commands: Commands,
+    mut intents: EventReader<PlayerMoveIntent>,
+    game_time: Res<GameTime>,
+    real_time: Res<Time>,
+    mut players: Query<(Entity, &Character, &mut Position, Option<&WalkTarget>)>,
+) {
+    // Keep only the most recent intent for this frame.
+    let mut direction = Vec2::ZERO;
+    let mut run = false;
+    let mut requested = false;
+    for intent in intents.read() {
+        direction = Vec2::new(intent.dx, intent.dz);
+        run = intent.run;
+        requested = true;
+    }
+    if !requested || game_time.paused {
+        return;
+    }
+    let length_sq = direction.length_squared();
+    if length_sq <= f32::EPSILON {
+        return;
+    }
+    let direction = direction / length_sq.sqrt();
+    let speed = if run {
+        PLAYER_RUN_SPEED_UNITS_PER_SEC
+    } else {
+        PLAYER_SPEED_UNITS_PER_SEC
+    };
+    let step = speed * real_time.delta_seconds();
+
+    for (entity, character, mut position, walk_target) in &mut players {
+        if character.kind != CharacterKind::Player {
+            continue;
+        }
+        position.x += direction.x * step;
+        position.z += direction.y * step;
+        if walk_target.is_some() {
+            commands.entity(entity).remove::<WalkTarget>();
+        }
+    }
 }
 
 /// Resolves pending walk requests into `WalkTarget` components.
@@ -148,11 +215,12 @@ pub fn advance_movement(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::characters::generation::{generate_player, test_rules};
+    use crate::characters::generation::{generate_npc, generate_player, test_rules};
     use crate::characters::traits::test_traits;
     use crate::simulation::location::{LocationRegistry, LOCATION_DATA_DIR};
     use rand::rngs::StdRng;
     use rand::SeedableRng;
+    use std::time::Duration;
 
     fn test_character(id: u32) -> Character {
         let mut rng = StdRng::seed_from_u64(id as u64 + 10);
@@ -230,5 +298,56 @@ mod tests {
             .iter(&app.world)
             .count();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn player_move_intent_moves_only_the_player_and_respects_pause() {
+        let rules = test_rules();
+        let traits = test_traits();
+        let mut rng = StdRng::seed_from_u64(11);
+
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default());
+        app.init_resource::<GameTime>();
+        app.add_event::<PlayerMoveIntent>();
+        app.add_systems(Update, apply_player_move_intent);
+
+        let player = generate_player(0, &mut rng, &rules, &traits);
+        let npc = generate_npc(1, &mut rng, &rules, &traits);
+        let player_entity = app
+            .world
+            .spawn((player, Position::new(0.0, 0.0, 0.0)))
+            .id();
+        let npc_entity = app
+            .world
+            .spawn((npc, Position::new(5.0, 0.0, 0.0)))
+            .id();
+
+        app.world
+            .send_event(PlayerMoveIntent { dx: 1.0, dz: 0.0, run: false });
+        app.world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(0.5));
+        app.update();
+
+        let player_position = *app.world.get::<Position>(player_entity).unwrap();
+        let npc_position = *app.world.get::<Position>(npc_entity).unwrap();
+        // 0.5s at the base speed, along +x.
+        assert!((player_position.x - PLAYER_SPEED_UNITS_PER_SEC * 0.5).abs() < 1e-3);
+        assert_eq!(player_position.z, 0.0);
+        // The NPC is untouched by player input.
+        assert_eq!(npc_position.x, 5.0);
+
+        // Pausing the clock freezes the player even with a fresh intent.
+        app.world.resource_mut::<GameTime>().pause();
+        app.world
+            .send_event(PlayerMoveIntent { dx: 0.0, dz: 1.0, run: true });
+        app.world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(1.0));
+        app.update();
+        let paused_position = *app.world.get::<Position>(player_entity).unwrap();
+        assert_eq!(paused_position.x, player_position.x);
+        assert_eq!(paused_position.z, 0.0);
     }
 }

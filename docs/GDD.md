@@ -20,9 +20,15 @@ No building mode. Fixed world with 5 distinct regions.
 - [Gameplay Loop](design/gameplay-loop.md)
 - [Narrative Lego](design/narrative-lego.md)
 - [Character Taxonomy](design/character-taxonomy.md)
-- [World & Regions](design/world-and-regions.md)
+- [Pathways & Progression](design/pathways-and-progression.md)
+- [Quests, Activities & Minigames](design/quests-and-activities.md)
+- [Templating, Caching & Diegetic Design](design/templating-and-caching.md)
+- [Player Control, Inventory & UI](design/player-control-and-ui.md)
+- [World, Regions & Timescale](design/world-and-regions.md)
 - [Visual Fidelity & Camera](design/visual-fidelity.md)
 - [Tech Principles](design/tech-principles.md)
+- [Character Creation & Game Modes](design/character-creation.md)
+- [Character Creator & Animation](design/character-creator-and-animation.md)
 
 ## Current Version
 See `ROADMAP.md` and `CHANGELOG.md`.

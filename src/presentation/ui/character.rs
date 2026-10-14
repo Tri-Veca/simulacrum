@@ -5,7 +5,8 @@
 //! Bean selection is presentation-owned UI state.
 
 use bevy::prelude::*;
-use std::collections::HashMap;
+use bevy::ui::UiScale;
+use std::collections::{HashMap, HashSet};
 
 use crate::characters::character::Character;
 use crate::narrative::interest::{Interest, InterestMap};
@@ -15,6 +16,11 @@ use crate::presentation::SelectedCharacter;
 
 /// How close (in logical pixels) a click must land to a bean to select it.
 const CLICK_RADIUS: f32 = 48.0;
+
+/// World-space height of a bean capsule (mirrors `spawning::BEAN_HEIGHT`).
+const BEAN_HEIGHT: f32 = 1.6;
+/// How far above a bean's center its nameplate is anchored, in world units.
+const NAMEPLATE_ANCHOR_Y: f32 = BEAN_HEIGHT / 2.0 + 0.15;
 
 /// A screen-space label anchored above a bean.
 #[derive(Component)]
@@ -48,12 +54,20 @@ pub fn setup_character_panel(mut commands: Commands) {
     ));
 }
 
-/// Spawns one nameplate per character.
+/// Spawns one nameplate per character that does not have one yet.
 ///
-/// Runs in `PostStartup` so the character entities exist; positions are updated
-/// every frame from the beans' world transforms.
-pub fn spawn_nameplates(mut commands: Commands, characters: Query<&Character>) {
+/// Runs every frame rather than once, because the population now appears when
+/// the player finishes creating a character rather than at startup.
+pub fn spawn_nameplates(
+    mut commands: Commands,
+    characters: Query<&Character>,
+    plates: Query<&Nameplate>,
+) {
+    let existing: HashSet<u32> = plates.iter().map(|plate| plate.character_id).collect();
     for character in &characters {
+        if existing.contains(&character.id) {
+            continue;
+        }
         commands.spawn((
             TextBundle::from_section(
                 character.name.clone(),
@@ -132,25 +146,34 @@ pub fn update_nameplates(
     beans: Query<(&Character, &GlobalTransform), With<Bean>>,
     interests: Res<InterestMap>,
     selection: Res<SelectedCharacter>,
-    mut plates: Query<(&Nameplate, &mut Style, &mut Text)>,
+    ui_scale: Res<UiScale>,
+    mut plates: Query<(&Nameplate, &Node, &mut Style, &mut Text)>,
 ) {
     let Ok((camera, camera_transform)) = cameras.get_single() else {
         return;
     };
 
+    // `world_to_viewport` returns logical window pixels; UI `Val::Px` is in UI
+    // units, which are `UiScale`-scaled. Dividing keeps the labels locked to the
+    // beans at every resolution.
+    let scale = (ui_scale.0 as f32).max(1e-6);
+
     let mut positions: HashMap<u32, (Vec2, &str)> = HashMap::new();
     for (character, transform) in &beans {
-        if let Some(screen) = camera.world_to_viewport(camera_transform, transform.translation()) {
+        // Anchor at the top of the bean (its head), not its centre.
+        let head = transform.translation() + Vec3::new(0.0, NAMEPLATE_ANCHOR_Y, 0.0);
+        if let Some(screen) = camera.world_to_viewport(camera_transform, head) {
             positions.insert(character.id, (screen, character.name.as_str()));
         }
     }
 
-    for (plate, mut style, mut text) in &mut plates {
+    for (plate, node, mut style, mut text) in &mut plates {
         match positions.get(&plate.character_id) {
             Some((screen, name)) => {
                 style.display = Display::Flex;
-                style.left = Val::Px(screen.x);
-                style.top = Val::Px(screen.y - 34.0);
+                // Centre the label horizontally above the head.
+                style.left = Val::Px(screen.x / scale - node.size().x * 0.5);
+                style.top = Val::Px(screen.y / scale - 6.0);
 
                 let tier = interests.tier(plate.character_id);
                 let selected = selection.id == Some(plate.character_id);

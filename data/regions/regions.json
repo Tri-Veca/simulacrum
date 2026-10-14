@@ -1,0 +1,26 @@
+[
+  {
+    "id": "town",
+    "name": "Rural Town",
+    "description": "A small American town off the highway: a commercial strip, a trailer park, a warehouse, and a grade crossing.",
+    "spawn": [0.0, 0.0, 12.0],
+    "starting_conditions": [
+      {
+        "id": "downtown",
+        "name": "Downtown",
+        "housing": "an apartment above the shops",
+        "employment": "a job on Main Street",
+        "career": 3.0,
+        "spawn": [0.0, 0.0, 12.0]
+      },
+      {
+        "id": "trailer_park",
+        "name": "Trailer Park",
+        "housing": "a single wide",
+        "employment": "between jobs",
+        "career": 0.5,
+        "spawn": [-52.0, 0.0, 54.0]
+      }
+    ]
+  }
+]

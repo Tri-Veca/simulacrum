@@ -8,6 +8,7 @@ pub mod actions;
 pub mod location;
 pub mod movement;
 pub mod needs;
+pub mod region;
 pub mod relationships;
 pub mod state;
 pub mod time;
@@ -15,12 +16,12 @@ pub mod time;
 use bevy::prelude::*;
 
 use crate::simulation::actions::{ActionBalance, ActionRules};
-use crate::simulation::movement::{LocationArrived, PathToLocation};
+use crate::simulation::movement::{LocationArrived, PathToLocation, PlayerMoveIntent};
 use crate::simulation::needs::NeedsRules;
 use crate::simulation::relationships::{RelationshipRules, Relationships};
 use crate::simulation::state::{
-    load_character_traits, load_generation_rules, load_location_registry, Population,
-    PopulationConfig,
+    load_character_traits, load_generation_rules, load_location_registry, load_region_registry,
+    GamePhase, PlayerConfirmed, Population, PopulationConfig,
 };
 use crate::simulation::time::GameTime;
 
@@ -33,6 +34,7 @@ impl Plugin for SimulationPlugin {
         app.insert_resource(traits.clone())
             .insert_resource(load_generation_rules(&traits))
             .insert_resource(load_location_registry())
+            .insert_resource(load_region_registry())
             .init_resource::<NeedsRules>()
             .init_resource::<GameTime>()
             .init_resource::<PopulationConfig>()
@@ -41,20 +43,26 @@ impl Plugin for SimulationPlugin {
             .init_resource::<RelationshipRules>()
             .init_resource::<ActionRules>()
             .init_resource::<ActionBalance>()
+            .add_state::<GamePhase>()
             .add_event::<PathToLocation>()
             .add_event::<LocationArrived>()
-            .add_systems(Startup, state::spawn_population)
+            .add_event::<PlayerConfirmed>()
+            .add_event::<PlayerMoveIntent>()
+            .add_systems(Update, state::handle_player_confirmed)
+            .add_systems(OnEnter(GamePhase::Playing), state::spawn_population)
             .add_systems(
                 Update,
                 (
                     time::advance_game_time,
                     movement::apply_path_requests,
+                    movement::apply_player_move_intent,
                     movement::advance_movement,
                     actions::advance_actions,
                     needs::update_needs,
                     relationships::update_relationships,
                 )
-                    .chain(),
+                    .chain()
+                    .run_if(in_state(GamePhase::Playing)),
             );
     }
 }

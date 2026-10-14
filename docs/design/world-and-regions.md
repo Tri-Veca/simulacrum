@@ -21,3 +21,8 @@ There is no building or terraforming mode.
 ## Lighting
 - Each location is authored and lit once with baked lighting
 - Characters use a simple dynamic light rig to sit believably in the baked scenes
+
+## Timescale
+15 minutes real-time = daytime  
+15 minutes real-time = nighttime
+30 minute total days

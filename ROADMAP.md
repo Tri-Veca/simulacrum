@@ -21,7 +21,7 @@ Versions are scoped deliberately. Each version must keep `cargo check` and
 - Interest system (Seed → Teaser → Thread → Full Arc) with decay and spread.
 - Director: thread limits, pacing, and offscreen resolution.
 
-## v0.4 — Dialogue & LLM Voice
+## v0.4 — Dialogue & LLM Voice ✅ complete
 
 - Dialogue layer builds bounded context from simulation state.
 - LLM provider under `src/infrastructure/llm/` returns voice only.
