@@ -22,6 +22,10 @@ use bevy::render::render_resource::Face;
 use bevy::render::view::RenderLayers;
 use bevy::window::PrimaryWindow;
 
+use crate::presentation::customization::{
+    apply_customization_materials, apply_mesh_visibility, customization_mesh_rules,
+    customization_scale, CustomizationCatalog,
+};
 use crate::presentation::ui::creator::CreatorState;
 use crate::presentation::ui::design::{BASE_HEIGHT, BASE_WIDTH};
 
@@ -387,44 +391,39 @@ pub fn despawn_preview(mut commands: Commands, entities: Query<Entity, With<Prev
     commands.remove_resource::<PreviewModel>();
 }
 
-/// Applies the current appearance to the model: scale, then material colours.
+/// Applies the current appearance to the model: body scale, material tints, and
+/// mesh visibility.
 ///
-/// The base mesh has named materials (`Skin`, `Shirt`, `Pants`, `Belt`, `Face`,
-/// `Hair`), so appearance recolours them directly. When a morph-capable mesh is
-/// added, also set `MorphWeights` from `appearance.morphs` at the marked TODO.
+/// The recipes live in `data/appearance/customization.json` (ADR 0003); this
+/// system just resolves the `Appearance` option labels and applies them. It is
+/// idempotent, so it can run every frame while the player edits.
 pub fn sync_preview_model(
     state: Res<CreatorState>,
     model: Res<PreviewModel>,
+    catalog: Res<CustomizationCatalog>,
     gltf_assets: Res<Assets<Gltf>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut roots: Query<&mut Transform, With<PreviewModelRoot>>,
+    mut roots: Query<(Entity, &mut Transform), With<PreviewModelRoot>>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    mut visibilities: Query<&mut Visibility>,
 ) {
     let appearance = &state.config.appearance;
+    let scale = customization_scale(appearance, &catalog);
+    let rules = customization_mesh_rules(appearance, &catalog);
 
-    for mut transform in &mut roots {
-        let scale = body_type_scale(&appearance.body_type);
-        transform.scale = Vec3::new(scale.x, scale.y * appearance.height, scale.z);
+    for (root, mut transform) in &mut roots {
+        transform.scale = scale;
+        apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
     }
 
     let Some(gltf) = gltf_assets.get(&model.gltf) else {
         return;
     };
 
-    let skin = skin_color(&appearance.skin);
-    let shirt = clothes_color(&appearance.clothes);
-    let hair = hair_color(&appearance.hair);
-
-    set_material(&mut materials, gltf, "Skin", skin);
-    set_material(&mut materials, gltf, "Shirt", shirt);
-    set_material(&mut materials, gltf, "Pants", darken(shirt, 0.6));
-    set_material(&mut materials, gltf, "Hair", hair);
-
-    // MakeHuman/Blender exports everything as `alphaMode=BLEND` + `doubleSided`.
+    // Normalise alpha/cull, then tint materials from the chosen appearance.
     configure_human_materials(&mut materials, gltf);
-    // TODO(human-model): with a morph-capable mesh, set `MorphWeights` from
-    // `appearance.morphs` here instead of only recolouring materials.
-    // `Eyes` and `Features` currently have no dedicated material/mesh, so they
-    // are stored on the config but not yet visible on this base mesh.
+    apply_customization_materials(appearance, &catalog, gltf, &mut materials);
 }
 
 /// Finds a named animation clip whose name contains any keyword (case-insensitive).
@@ -488,98 +487,22 @@ pub fn configure_human_materials(materials: &mut Assets<StandardMaterial>, gltf:
     }
 }
 
-fn set_material(
-    materials: &mut Assets<StandardMaterial>,
-    gltf: &Gltf,
-    name: &str,
-    color: Color,
-) {
-    if let Some(handle) = gltf.named_materials.get(name) {
-        if let Some(material) = materials.get_mut(handle) {
-            material.base_color = color;
-        }
-    }
-}
-
-/// Multiplies a colour's RGB toward black (for pants shading).
-fn darken(color: Color, factor: f32) -> Color {
-    let linear = color.as_linear_rgba_f32();
-    Color::rgba(
-        linear[0] * factor,
-        linear[1] * factor,
-        linear[2] * factor,
-        linear[3],
-    )
-}
-
-// ---- Appearance → colour mapping -------------------------------------------
-
-fn body_type_scale(label: &str) -> Vec3 {
-    match label {
-        "Slim" => Vec3::new(0.92, 1.0, 0.92),
-        "Athletic" => Vec3::new(1.08, 1.03, 1.08),
-        "Heavy" => Vec3::new(1.2, 0.98, 1.2),
-        "Tall" => Vec3::new(0.98, 1.15, 0.98),
-        "Petite" => Vec3::new(0.9, 0.85, 0.9),
-        _ => Vec3::ONE,
-    }
-}
-
-fn skin_color(label: &str) -> Color {
-    match label {
-        "Fair" => Color::rgb(0.98, 0.86, 0.78),
-        "Light" => Color::rgb(0.92, 0.78, 0.68),
-        "Olive" => Color::rgb(0.80, 0.66, 0.50),
-        "Tan" => Color::rgb(0.74, 0.56, 0.40),
-        "Brown" => Color::rgb(0.56, 0.39, 0.28),
-        "Deep" => Color::rgb(0.35, 0.24, 0.18),
-        _ => Color::rgb(0.85, 0.68, 0.56), // Medium
-    }
-}
-
-fn hair_color(label: &str) -> Color {
-    match label {
-        "Buzz" => Color::rgb(0.12, 0.10, 0.09),
-        "Crop" => Color::rgb(0.20, 0.16, 0.12),
-        "Bob" => Color::rgb(0.42, 0.24, 0.12),
-        "Long" => Color::rgb(0.78, 0.66, 0.38),
-        "Ponytail" => Color::rgb(0.35, 0.22, 0.14),
-        "Bald" => Color::rgb(0.0, 0.0, 0.0),
-        _ => Color::rgb(0.30, 0.22, 0.16), // Short
-    }
-}
-
-fn clothes_color(label: &str) -> Color {
-    match label {
-        "Formal" => Color::rgb(0.12, 0.13, 0.18),
-        "Athletic" => Color::rgb(0.16, 0.38, 0.62),
-        "Work" => Color::rgb(0.32, 0.34, 0.30),
-        "Punk" => Color::rgb(0.22, 0.10, 0.14),
-        "Preppy" => Color::rgb(0.55, 0.42, 0.24),
-        _ => Color::rgb(0.30, 0.32, 0.38), // Casual
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::customization::test_catalog;
 
     #[test]
-    fn every_appearance_option_maps_to_a_colour() {
-        // Smoke: the palettes handle each option without panicking.
-        for label in ["Fair", "Light", "Medium", "Olive", "Tan", "Brown", "Deep"] {
-            let _ = skin_color(label);
-        }
-        for label in ["Casual", "Formal", "Athletic", "Work", "Punk", "Preppy"] {
-            let _ = clothes_color(label);
-        }
-    }
-
-    #[test]
-    fn darken_reduces_rgb() {
-        let dark = darken(Color::rgb(1.0, 1.0, 1.0), 0.5);
-        let linear = dark.as_linear_rgba_f32();
-        assert!(linear[0] < 1.0);
-        assert_eq!(linear[3], 1.0);
+    fn preview_scale_and_rules_resolve_from_the_catalog() {
+        // The preview is driven by the same catalog the in-game player uses, so
+        // this just proves the seam: an appearance resolves to a scale and rules
+        // without panicking, and "Bald" yields a hair-hiding rule.
+        let catalog = test_catalog();
+        let mut appearance = crate::characters::creation::Appearance::default();
+        appearance.set_value("hair", "Bald");
+        let scale = customization_scale(&appearance, &catalog);
+        assert!(scale.x > 0.0 && scale.y > 0.0 && scale.z > 0.0);
+        let rules = customization_mesh_rules(&appearance, &catalog);
+        assert!(rules.iter().any(|(m, visible)| m == "short" && !*visible));
     }
 }

@@ -10,9 +10,14 @@ use bevy::prelude::*;
 use rand::Rng;
 
 use crate::characters::character::{Character, CharacterKind};
+use crate::presentation::customization::{
+    apply_customization_materials, apply_mesh_visibility, customization_mesh_rules,
+    customization_scale, CustomizationCatalog,
+};
 use crate::presentation::preview::{configure_human_materials, pick_clip};
 use crate::presentation::world::movement::{FreeCamera, PlayerFacing, PlayerMotion};
 use crate::simulation::movement::Position;
+use crate::simulation::state::PlayerCreation;
 
 /// The in-game player model: the T-pose export with retargeted animations.
 pub const PLAYER_MODEL_PATH: &str = "characters/basic_human_2_t_pose_anims.glb";
@@ -585,6 +590,52 @@ pub fn sync_player_transform(
         }
         transform.translation = Vec3::new(position.x, PLAYER_Y_OFFSET, position.z);
         transform.rotation = Quat::from_rotation_y(facing.0);
+    }
+}
+
+/// Applies the player's chosen appearance to their in-world model.
+///
+/// Body type + height scale the model root; skin / eye / hair / clothes / shoes
+/// tint the corresponding materials; "Bald" hides the hair mesh. Idempotent, so
+/// it runs every frame while the model is live. Falls back to the default
+/// appearance when no creator ran (e.g. tests that enter Playing directly).
+pub fn apply_player_appearance(
+    creation: Option<Res<PlayerCreation>>,
+    catalog: Res<CustomizationCatalog>,
+    assets: Res<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut roots: Query<(Entity, &mut Transform), With<PlayerModel>>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    mut visibilities: Query<&mut Visibility>,
+    mut logged: Local<bool>,
+) {
+    let appearance = creation
+        .as_ref()
+        .map(|creation| creation.0.appearance.clone())
+        .unwrap_or_default();
+    let scale = customization_scale(&appearance, &catalog);
+    let rules = customization_mesh_rules(&appearance, &catalog);
+
+    if !*logged {
+        info!(
+            "player appearance: skin={} hair={} eyes={} clothes={} shoes={} body_type={}",
+            appearance.skin, appearance.hair, appearance.eyes, appearance.clothes,
+            appearance.shoes, appearance.body_type
+        );
+        *logged = true;
+    }
+
+    if let Some(handle) = &assets.gltf {
+        if let Some(gltf) = gltf_assets.get(handle) {
+            apply_customization_materials(&appearance, &catalog, gltf, &mut materials);
+        }
+    }
+
+    for (root, mut transform) in &mut roots {
+        transform.scale = scale;
+        apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
     }
 }
 

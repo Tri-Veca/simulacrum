@@ -12,7 +12,7 @@
   {
     "id": "hair",
     "label": "Hair",
-    "options": ["Bald", "Buzz", "Short", "Crop", "Bob", "Long", "Ponytail"]
+    "options": ["Bald", "Black", "Brown", "Blonde", "Red", "Grey"]
   },
   {
     "id": "eyes",
@@ -28,5 +28,10 @@
     "id": "clothes",
     "label": "Clothes",
     "options": ["Casual", "Formal", "Athletic", "Work", "Punk", "Preppy"]
+  },
+  {
+    "id": "shoes",
+    "label": "Shoes",
+    "options": ["Black", "Brown", "White", "Grey", "Tan"]
   }
 ]

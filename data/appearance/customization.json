@@ -1,0 +1,51 @@
+{
+  "body_type": {
+    "Slim":     { "scale": [0.92, 1.0, 0.92] },
+    "Average":  { "scale": [1.0, 1.0, 1.0] },
+    "Athletic": { "scale": [1.08, 1.03, 1.08] },
+    "Heavy":    { "scale": [1.2, 0.98, 1.2] },
+    "Tall":     { "scale": [0.98, 1.15, 0.98] },
+    "Petite":   { "scale": [0.9, 0.85, 0.9] }
+  },
+  "skin": {
+    "Fair":   { "materials": [{ "match": "body", "color": [0.98, 0.86, 0.78] }] },
+    "Light":  { "materials": [{ "match": "body", "color": [0.92, 0.78, 0.68] }] },
+    "Medium": { "materials": [{ "match": "body", "color": [0.85, 0.68, 0.56] }] },
+    "Olive":  { "materials": [{ "match": "body", "color": [0.80, 0.66, 0.50] }] },
+    "Tan":    { "materials": [{ "match": "body", "color": [0.74, 0.56, 0.40] }] },
+    "Brown":  { "materials": [{ "match": "body", "color": [0.56, 0.39, 0.28] }] },
+    "Deep":   { "materials": [{ "match": "body", "color": [0.35, 0.24, 0.18] }] }
+  },
+  "hair": {
+    "Bald":   { "meshes": [{ "match": "short", "visible": false }] },
+    "Black":  { "materials": [{ "match": "short", "color": [0.05, 0.04, 0.04] }], "meshes": [{ "match": "short", "visible": true }] },
+    "Brown":  { "materials": [{ "match": "short", "color": [0.32, 0.20, 0.12] }], "meshes": [{ "match": "short", "visible": true }] },
+    "Blonde": { "materials": [{ "match": "short", "color": [0.78, 0.64, 0.36] }], "meshes": [{ "match": "short", "visible": true }] },
+    "Red":    { "materials": [{ "match": "short", "color": [0.55, 0.22, 0.12] }], "meshes": [{ "match": "short", "visible": true }] },
+    "Grey":   { "materials": [{ "match": "short", "color": [0.55, 0.55, 0.58] }], "meshes": [{ "match": "short", "visible": true }] }
+  },
+  "eyes": {
+    "Blue":  { "materials": [{ "match": "high-poly", "color": [0.25, 0.45, 0.80] }] },
+    "Green": { "materials": [{ "match": "high-poly", "color": [0.20, 0.55, 0.30] }] },
+    "Hazel": { "materials": [{ "match": "high-poly", "color": [0.45, 0.40, 0.20] }] },
+    "Brown": { "materials": [{ "match": "high-poly", "color": [0.35, 0.22, 0.12] }] },
+    "Grey":  { "materials": [{ "match": "high-poly", "color": [0.45, 0.45, 0.48] }] },
+    "Amber": { "materials": [{ "match": "high-poly", "color": [0.72, 0.50, 0.18] }] }
+  },
+  "features": {},
+  "clothes": {
+    "Casual":   { "materials": [{ "match": "casualsuit", "color": [0.30, 0.32, 0.38] }] },
+    "Formal":   { "materials": [{ "match": "casualsuit", "color": [0.12, 0.13, 0.18] }] },
+    "Athletic": { "materials": [{ "match": "casualsuit", "color": [0.16, 0.38, 0.62] }] },
+    "Work":     { "materials": [{ "match": "casualsuit", "color": [0.32, 0.34, 0.30] }] },
+    "Punk":     { "materials": [{ "match": "casualsuit", "color": [0.22, 0.10, 0.14] }] },
+    "Preppy":   { "materials": [{ "match": "casualsuit", "color": [0.55, 0.42, 0.24] }] }
+  },
+  "shoes": {
+    "Black": { "materials": [{ "match": "shoes", "color": [0.05, 0.05, 0.06] }] },
+    "Brown": { "materials": [{ "match": "shoes", "color": [0.32, 0.20, 0.12] }] },
+    "White": { "materials": [{ "match": "shoes", "color": [0.85, 0.85, 0.86] }] },
+    "Grey":  { "materials": [{ "match": "shoes", "color": [0.45, 0.45, 0.48] }] },
+    "Tan":   { "materials": [{ "match": "shoes", "color": [0.62, 0.48, 0.30] }] }
+  }
+}

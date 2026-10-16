@@ -26,6 +26,7 @@ impl Plugin for WorldPlugin {
                         spawning::configure_player_model_materials,
                         spawning::attach_player_model,
                         spawning::sync_player_transform,
+                        spawning::apply_player_appearance,
                         spawning::attach_player_animation,
                         spawning::drive_player_animation,
                     )

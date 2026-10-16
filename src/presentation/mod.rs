@@ -3,6 +3,7 @@
 //!
 //! Presentation never owns simulation state.
 
+pub mod customization;
 pub mod debug;
 pub mod preview;
 pub mod ui;
@@ -27,6 +28,7 @@ impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SelectedCharacter>()
             .insert_resource(crate::characters::appearance::load_appearance_catalog())
+            .insert_resource(crate::presentation::customization::load_customization_catalog())
             .add_plugins((WorldPlugin, UiPlugin, DebugPlugin));
     }
 }

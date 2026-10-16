@@ -19,13 +19,14 @@ use serde::Deserialize;
 pub const APPEARANCE_DATA_DIR: &str = "data/appearance";
 
 /// The appearance categories the creator exposes, in display order.
-pub const CATEGORY_IDS: [&str; 6] = [
+pub const CATEGORY_IDS: [&str; 7] = [
     "body_type",
     "skin",
     "hair",
     "eyes",
     "features",
     "clothes",
+    "shoes",
 ];
 
 /// One appearance category and its selectable options.

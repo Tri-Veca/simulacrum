@@ -7,6 +7,7 @@
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::ButtonState;
 use bevy::prelude::*;
+use bevy::ui::UiScale;
 use std::collections::VecDeque;
 
 use crate::characters::character::Character;
@@ -27,6 +28,12 @@ const HOLD_SECONDS: f32 = 10.0;
 
 /// Maximum barks waiting behind the active one.
 const MAX_QUEUE: usize = 4;
+
+/// World-space height of a bean capsule (mirrors `spawning::BEAN_HEIGHT`).
+const BEAN_HEIGHT: f32 = 1.6;
+/// How far above a bean's centre the speech bubble is anchored (world units),
+/// matching the nameplate's head anchor.
+const SPEECH_ANCHOR_Y: f32 = BEAN_HEIGHT / 2.0 + 0.15;
 
 /// Where bark subtitles are drawn. Switchable in dev builds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,9 +276,10 @@ pub fn render_dialogue_bar(
     beans: Query<(&Character, &GlobalTransform), With<Bean>>,
     dev: Res<DevDialogueSettings>,
     display: Res<BarkDisplay>,
-    mut node: Query<(&mut Style, &mut Text, &mut BackgroundColor), With<DialogueBarText>>,
+    ui_scale: Res<UiScale>,
+    mut bar: Query<(&Node, &mut Style, &mut Text, &mut BackgroundColor), With<DialogueBarText>>,
 ) {
-    let Ok((mut style, mut text, mut background)) = node.get_single_mut() else {
+    let Ok((node, mut style, mut text, mut background)) = bar.get_single_mut() else {
         return;
     };
 
@@ -307,21 +315,28 @@ pub fn render_dialogue_bar(
             *background = BackgroundColor(Color::rgba(0.0, 0.0, 0.0, 0.55));
         }
         BarkPlacement::SpeechBubble => {
+            // Anchor above the speaker's head (not its centre) and keep the
+            // bubble world-locked like the nameplates: `world_to_viewport`
+            // returns logical window pixels while UI `Val::Px` is
+            // `UiScale`-scaled, so divide and centre.
+            let scale = (ui_scale.0 as f32).max(1e-6);
             let mut screen = None;
             if let Ok((camera, camera_transform)) = cameras.get_single() {
                 if let Some((_, transform)) = beans
                     .iter()
                     .find(|(character, _)| character.id == active.speaker_id)
                 {
-                    screen = camera.world_to_viewport(camera_transform, transform.translation());
+                    let head =
+                        transform.translation() + Vec3::new(0.0, SPEECH_ANCHOR_Y, 0.0);
+                    screen = camera.world_to_viewport(camera_transform, head);
                 }
             }
 
             match screen {
                 Some(point) => {
                     style.position_type = PositionType::Absolute;
-                    style.left = Val::Px(point.x);
-                    style.top = Val::Px((point.y - 90.0).max(0.0));
+                    style.left = Val::Px(point.x / scale - node.size().x * 0.5);
+                    style.top = Val::Px((point.y / scale - node.size().y - 30.0).max(0.0));
                     style.right = Val::Auto;
                     style.bottom = Val::Auto;
                     style.width = Val::Auto;

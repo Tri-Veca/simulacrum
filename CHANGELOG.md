@@ -85,6 +85,17 @@ milestones in `ROADMAP.md`.
 - **Smoke coverage**: headless tests prove that confirming a config starts the
   world with that player, and that player input moves only the player and
   respects the paused clock.
+- **Data-driven customization pipeline** (`presentation/customization.rs`,
+  `data/appearance/customization.json`, `docs/design/character-customization-pipeline.md`):
+  appearance options now resolve through a `CustomizationCatalog` to rendering
+  recipes (material tints, mesh visibility, body scale), so skin tone, eye
+  colour, hair colour, clothes colour, and shoe colour genuinely change the
+  model — both in the creator preview (`sync_preview_model`) and on the in-game
+  player (`apply_player_appearance`). Recipes match materials/meshes by
+  case-insensitive substring, so they survive export-renaming (`Human.body` vs
+  `Human.body.001`). A **Shoes** category was added to the creator, and **Bald**
+  hair hides the hair mesh. Previously the preview recoloured material names
+  (`Skin`, `Shirt`) that don't exist in the GLB, so it was a silent no-op.
 
 ### Fixed
 
@@ -96,6 +107,11 @@ milestones in `ROADMAP.md`.
 - **Player no longer sinks into the ground** (`presentation/world/spawning.rs`): the
   model is raised by a small `PLAYER_Y_OFFSET` (0.08 world units) so the shoes
   clear the floor.
+- **Speech bubble stays above the speaker** (`presentation/ui/dialogue.rs`): the
+  `SpeechBubble` placement anchored to the bean's centre and ignored `UiScale`,
+  so it sat at chest height and drifted as the camera moved. It now anchors to
+  the top of the head, divides by `UiScale`, and centres horizontally — locked
+  to the speaker like the nameplates.
 
 ### Notes
 
