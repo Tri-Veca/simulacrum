@@ -23,8 +23,8 @@ pub const CATEGORY_IDS: [&str; 7] = [
     "body_type",
     "skin",
     "hair",
+    "hair_color",
     "eyes",
-    "features",
     "clothes",
     "shoes",
 ];

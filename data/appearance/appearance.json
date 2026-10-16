@@ -12,7 +12,12 @@
   {
     "id": "hair",
     "label": "Hair",
-    "options": ["Bald", "Black", "Brown", "Blonde", "Red", "Grey"]
+    "options": ["Bald", "Short", "Bob", "Long", "Ponytail", "Braid", "Afro"]
+  },
+  {
+    "id": "hair_color",
+    "label": "Hair Colour",
+    "options": ["Black", "Brown", "Blonde", "Red", "Grey"]
   },
   {
     "id": "eyes",
@@ -20,18 +25,13 @@
     "options": ["Blue", "Green", "Hazel", "Brown", "Grey", "Amber"]
   },
   {
-    "id": "features",
-    "label": "Features",
-    "options": ["None", "Glasses", "Beard", "Mustache", "Freckles", "Scar"]
-  },
-  {
     "id": "clothes",
     "label": "Clothes",
-    "options": ["Casual", "Formal", "Athletic", "Work", "Punk", "Preppy"]
+    "options": ["Casual", "Smart", "Formal", "Work", "Sport"]
   },
   {
     "id": "shoes",
     "label": "Shoes",
-    "options": ["Black", "Brown", "White", "Grey", "Tan"]
+    "options": ["Sneakers", "Boots", "Loafers", "Dress", "Slip-on", "High-top"]
   }
 ]

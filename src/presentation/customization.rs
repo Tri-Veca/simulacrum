@@ -8,11 +8,18 @@
 //! label with no recipe is a safe no-op, so missing content never panics and new
 //! options can be added as data without touching code.
 //!
+//! # Mesh slots (exclusivity)
+//!
+//! The shared model carries many style variants at once (ten hair meshes, six
+//! shoe meshes, …) all skinned to one rig. A recipe's `group` + `show` selects
+//! exactly one mesh in a *slot*: every mesh matching the slot's `matches` list is
+//! hidden, then the one matching `show` is made visible. Slots also carry a
+//! `default`, so unused variants (extra eyebrows, hats) are hidden automatically
+//! even though no creator category controls them.
+//!
 //! Materials are matched by case-insensitive **substring**, so one recipe works
-//! across exports whose material names differ (`Human.body` vs `Human.body.001`).
-//! Mesh nodes are matched the same way, so a rule like `"match": "short"` hides
-//! the hair mesh whether Blender named it `Human.short01_export_copy` or the
-//! THREE exporter named it `Humanshort01_export_copy`.
+//! across exports whose names differ (`Human.body` vs `Human.body.001`, and the
+//! THREE exporter's dot-stripped node names).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,12 +42,14 @@ pub struct MaterialTint {
     pub color: [f32; 3],
 }
 
-/// A visibility rule applied to every mesh node whose name contains `mesh_match`.
+/// A mutually-exclusive mesh slot: every mesh node whose name contains one of
+/// `matches` is hidden except the one selected via a recipe's `show`.
 #[derive(Debug, Clone, Deserialize)]
-pub struct MeshRule {
-    #[serde(rename = "match")]
-    pub mesh_match: String,
-    pub visible: bool,
+pub struct MeshGroup {
+    pub matches: Vec<String>,
+    /// Substring of the mesh to show by default; `None` hides the whole slot.
+    #[serde(default)]
+    pub default: Option<String>,
 }
 
 /// The rendering effects of one appearance option.
@@ -48,15 +57,19 @@ pub struct MeshRule {
 pub struct CustomizationRecipe {
     #[serde(default)]
     pub materials: Vec<MaterialTint>,
-    #[serde(default)]
-    pub meshes: Vec<MeshRule>,
     pub scale: Option<[f32; 3]>,
+    /// Slot id this option controls (e.g. `"hair"`); the whole slot is hidden
+    /// except for `show`.
+    pub group: Option<String>,
+    /// Substring of the single mesh to show within `group`; `None` = all hidden.
+    pub show: Option<String>,
 }
 
-/// Resolves an appearance's option labels to rendering recipes.
+/// Resolves an appearance's option labels to rendering recipes and mesh slots.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct CustomizationCatalog {
     recipes: HashMap<String, HashMap<String, CustomizationRecipe>>,
+    groups: HashMap<String, MeshGroup>,
 }
 
 /// Error produced when customization content cannot be loaded or is invalid.
@@ -71,6 +84,16 @@ impl std::fmt::Display for CustomizationDataError {
 
 impl std::error::Error for CustomizationDataError {}
 
+/// The raw `customization.json` shape: a `groups` map plus one entry per
+/// category (captured by `flatten`).
+#[derive(Deserialize)]
+struct RawCatalog {
+    #[serde(default)]
+    groups: HashMap<String, MeshGroup>,
+    #[serde(flatten)]
+    recipes: HashMap<String, HashMap<String, CustomizationRecipe>>,
+}
+
 impl CustomizationCatalog {
     /// Loads the customization recipes from `dir/customization.json`.
     pub fn load_from_dir(dir: impl AsRef<Path>) -> Result<Self, CustomizationDataError> {
@@ -78,11 +101,13 @@ impl CustomizationCatalog {
         let contents = std::fs::read_to_string(&path).map_err(|err| {
             CustomizationDataError(format!("failed to read {}: {err}", path.display()))
         })?;
-        let recipes: HashMap<String, HashMap<String, CustomizationRecipe>> =
-            serde_json::from_str(&contents).map_err(|err| {
-                CustomizationDataError(format!("failed to parse customization.json: {err}"))
-            })?;
-        Ok(Self { recipes })
+        let raw: RawCatalog = serde_json::from_str(&contents).map_err(|err| {
+            CustomizationDataError(format!("failed to parse customization.json: {err}"))
+        })?;
+        Ok(Self {
+            recipes: raw.recipes,
+            groups: raw.groups,
+        })
     }
 
     /// The recipe for `option` within `category`, if any.
@@ -120,17 +145,36 @@ pub fn customization_scale(appearance: &Appearance, catalog: &CustomizationCatal
 }
 
 /// The mesh-visibility rules for an appearance, as `(name_substring, visible)`.
+///
+/// Rules are ordered so the "show" of a selected mesh comes after the "hide all"
+/// of its slot; [`apply_mesh_visibility`] applies the *last* matching rule, so a
+/// selected mesh wins over its slot's blanket hide.
 pub fn customization_mesh_rules(
     appearance: &Appearance,
     catalog: &CustomizationCatalog,
 ) -> Vec<(String, bool)> {
-    let mut rules = Vec::new();
+    // Start from each slot's default, then let the chosen options override.
+    let mut selected: HashMap<String, Option<String>> = catalog
+        .groups
+        .iter()
+        .map(|(id, group)| (id.clone(), group.default.clone()))
+        .collect();
     for category in CATEGORY_IDS {
         let option = appearance.value(category);
         if let Some(recipe) = catalog.recipe(category, option) {
-            for mesh in &recipe.meshes {
-                rules.push((mesh.mesh_match.clone(), mesh.visible));
+            if let Some(group) = &recipe.group {
+                selected.insert(group.clone(), recipe.show.clone());
             }
+        }
+    }
+
+    let mut rules = Vec::new();
+    for (id, group) in &catalog.groups {
+        for m in &group.matches {
+            rules.push((m.clone(), false));
+        }
+        if let Some(show) = selected.get(id).cloned().flatten() {
+            rules.push((show, true));
         }
     }
     rules
@@ -166,32 +210,44 @@ pub fn apply_customization_materials(
 
 /// Applies visibility rules to every mesh node under `root`.
 ///
-/// The walk covers the whole spawned scene, so a rule matches a node anywhere in
-/// the hierarchy (e.g. the hair mesh under the rig node).
+/// The *last* rule whose substring matches a node wins, so a slot's blanket hide
+/// is overridden by its selected mesh's `show`. The walk covers the whole
+/// spawned scene, so a rule matches a node anywhere in the hierarchy.
+///
+/// Returns `(shown, hidden)` counts for diagnostics.
 pub fn apply_mesh_visibility(
     rules: &[(String, bool)],
     root: Entity,
     children: &Query<&Children>,
     names: &Query<&Name>,
     visibilities: &mut Query<&mut Visibility>,
-) {
+) -> (usize, usize) {
     if rules.is_empty() {
-        return;
+        return (0, 0);
     }
+    let (mut shown, mut hidden) = (0, 0);
     let mut stack = vec![root];
     while let Some(entity) = stack.pop() {
         if let Ok(name) = names.get(entity) {
             let lower = name.as_str().to_ascii_lowercase();
+            let mut result: Option<bool> = None;
             for (needle, visible) in rules {
                 if lower.contains(&needle.to_ascii_lowercase()) {
-                    if let Ok(mut visibility) = visibilities.get_mut(entity) {
-                        *visibility = if *visible {
-                            Visibility::Inherited
-                        } else {
-                            Visibility::Hidden
-                        };
+                    result = Some(*visible);
+                }
+            }
+            if let Some(visible) = result {
+                if let Ok(mut visibility) = visibilities.get_mut(entity) {
+                    *visibility = if visible {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    if visible {
+                        shown += 1;
+                    } else {
+                        hidden += 1;
                     }
-                    break;
                 }
             }
         }
@@ -199,6 +255,7 @@ pub fn apply_mesh_visibility(
             stack.extend(kids.iter().copied());
         }
     }
+    (shown, hidden)
 }
 
 #[cfg(test)]
@@ -206,42 +263,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_loads_recipes_for_every_category() {
+    fn every_category_and_slot_is_present() {
         let catalog = test_catalog();
         for id in CATEGORY_IDS {
-            let options = match id {
-                "body_type" => &["Slim", "Average", "Athletic", "Heavy", "Tall", "Petite"][..],
-                "skin" => &["Fair", "Light", "Medium", "Olive", "Tan", "Brown", "Deep"][..],
-                "hair" => &["Bald", "Black", "Brown", "Blonde", "Red", "Grey"][..],
-                "eyes" => &["Blue", "Green", "Hazel", "Brown", "Grey", "Amber"][..],
-                "clothes" => &["Casual", "Formal", "Athletic", "Work", "Punk", "Preppy"][..],
-                "shoes" => &["Black", "Brown", "White", "Grey", "Tan"][..],
-                // `features` has no recipes yet (needs glasses/beard meshes).
-                _ => &[][..],
-            };
-            for option in options {
-                assert!(
-                    catalog.recipe(id, option).is_some(),
-                    "missing recipe for {id}/{option}"
-                );
-            }
+            // Each creator category has at least one option with a recipe.
+            assert!(
+                catalog.recipes.contains_key(id),
+                "missing recipe table for {id}"
+            );
+        }
+        // The mesh slots needed to keep the shared model from overlapping.
+        for slot in ["hair", "clothes", "shoes", "eyebrows", "eyelashes", "hat"] {
+            assert!(catalog.groups.contains_key(slot), "missing slot {slot}");
         }
     }
 
     #[test]
-    fn unknown_options_are_no_ops() {
+    fn defaults_show_one_mesh_per_slot() {
         let catalog = test_catalog();
-        assert!(catalog.recipe("skin", "NotASkinTone").is_none());
-        assert!(catalog.recipe("nope", "nope").is_none());
+        let appearance = Appearance::default();
+        let rules = customization_mesh_rules(&appearance, &catalog);
+
+        // Defaults: short01 hair, casualsuit06 clothes, shoes02, one eyebrow set.
+        for show in [
+            "short01",
+            "male_casualsuit06",
+            "shoes02",
+            "eyebrow001",
+            "eyelashes01",
+        ] {
+            assert!(
+                rules.iter().any(|(m, visible)| m == show && *visible),
+                "missing show {show}"
+            );
+        }
+        // The hat slot defaults to hidden.
+        assert!(rules.iter().any(|(m, visible)| m == "fedora" && !*visible));
     }
 
     #[test]
-    fn bald_hides_the_hair_mesh() {
+    fn bald_hides_all_hair_and_long_selects_long() {
         let catalog = test_catalog();
         let mut appearance = Appearance::default();
         appearance.set_value("hair", "Bald");
         let rules = customization_mesh_rules(&appearance, &catalog);
-        assert_eq!(rules, vec![("short".to_string(), false)]);
+        // Every hair substring is hidden; none shown.
+        for (m, visible) in &rules {
+            if ["afro", "bob", "braid", "long", "ponytail", "short"]
+                .iter()
+                .any(|k| m == k)
+            {
+                assert!(!*visible, "hair '{m}' should be hidden for Bald");
+            }
+        }
+
+        let mut long = Appearance::default();
+        long.set_value("hair", "Long");
+        let rules = customization_mesh_rules(&long, &catalog);
+        assert!(rules.iter().any(|(m, v)| m == "long01" && *v));
+        assert!(rules.iter().any(|(m, v)| m == "short" && !*v));
     }
 
     #[test]

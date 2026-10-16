@@ -19,8 +19,9 @@ use crate::presentation::world::movement::{FreeCamera, PlayerFacing, PlayerMotio
 use crate::simulation::movement::Position;
 use crate::simulation::state::PlayerCreation;
 
-/// The in-game player model: the T-pose export with retargeted animations.
-pub const PLAYER_MODEL_PATH: &str = "characters/basic_human_2_t_pose_anims.glb";
+/// The in-game player model: the T-pose export with retargeted animations and
+/// every style variant (hair, clothes, shoes) on one rig.
+pub const PLAYER_MODEL_PATH: &str = "characters/Basic_Human_with_items_anims_rsized.glb";
 
 /// How far (world units) to raise the player model so the shoes clear the ground.
 pub const PLAYER_Y_OFFSET: f32 = 0.08;
@@ -610,6 +611,7 @@ pub fn apply_player_appearance(
     names: Query<&Name>,
     mut visibilities: Query<&mut Visibility>,
     mut logged: Local<bool>,
+    mut vis_logged: Local<bool>,
 ) {
     let appearance = creation
         .as_ref()
@@ -635,7 +637,12 @@ pub fn apply_player_appearance(
 
     for (root, mut transform) in &mut roots {
         transform.scale = scale;
-        apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
+        let (shown, hidden) =
+            apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
+        if !*vis_logged && shown + hidden > 0 {
+            info!("player mesh visibility: {shown} shown, {hidden} hidden");
+            *vis_logged = true;
+        }
     }
 }
 

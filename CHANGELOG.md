@@ -87,15 +87,20 @@ milestones in `ROADMAP.md`.
   respects the paused clock.
 - **Data-driven customization pipeline** (`presentation/customization.rs`,
   `data/appearance/customization.json`, `docs/design/character-customization-pipeline.md`):
-  appearance options now resolve through a `CustomizationCatalog` to rendering
-  recipes (material tints, mesh visibility, body scale), so skin tone, eye
-  colour, hair colour, clothes colour, and shoe colour genuinely change the
-  model — both in the creator preview (`sync_preview_model`) and on the in-game
-  player (`apply_player_appearance`). Recipes match materials/meshes by
-  case-insensitive substring, so they survive export-renaming (`Human.body` vs
-  `Human.body.001`). A **Shoes** category was added to the creator, and **Bald**
-  hair hides the hair mesh. Previously the preview recoloured material names
-  (`Skin`, `Shirt`) that don't exist in the GLB, so it was a silent no-op.
+  appearance options resolve through a `CustomizationCatalog` to rendering
+  recipes (material tints, body scale, and mesh-slot exclusivity), applied to
+  both the creator preview (`sync_preview_model`) and the in-game player
+  (`apply_player_appearance`). Materials/meshes are matched by case-insensitive
+  substring, so recipes survive export renaming. Style categories now swap
+  meshes instead of just recolouring: **Hair** (Bald/Short/Bob/Long/Ponytail/
+  Braid/Afro), a new **Hair Colour** category, **Clothes** (Casual/Smart/Formal/
+  Work/Sport), and **Shoes** (six styles). The character model is now
+  `Basic_Human_with_items_anims_rsized.glb` — one 53-bone rig carrying every
+  hair/clothes/shoes variant as separate meshes, with 1024² textures (59 MB),
+  so style swaps are pure mesh visibility with no re-rigging. The preview now
+  plays the Idle clip (arms relax from the T-pose rest). Previously the preview
+  recoloured material names (`Skin`, `Shirt`) that don't exist in the GLB — a
+  silent no-op.
 
 ### Fixed
 
@@ -115,11 +120,12 @@ milestones in `ROADMAP.md`.
 
 ### Notes
 
-- The shared mesh is the MakeHuman hm08 body (`assets/characters/basic_human_2*.glb`;
-  see `assets/characters/CREDITS.md`). The T-pose export carries retargeted Mixamo
-  clips for the player; the creator preview uses the non-T-pose export. Driving
-  `MorphWeights` from `Appearance.morphs` (the `sync_preview_model` seam) is the
-  next step for body-shape customisation.
+- The shared mesh is the MakeHuman hm08 body
+  (`assets/characters/Basic_Human_with_items_anims_rsized.glb`; see
+  `assets/characters/CREDITS.md`). It carries retargeted Mixamo clips plus every
+  hair/clothes/shoes variant on one rig. Driving `MorphWeights` from
+  `Appearance.morphs` (the `sync_preview_model` seam) is the next step for
+  body-shape customisation beyond whole-model scale.
 - Permadeath and the rebirth life loop are **deferred** to a later increment; no
   death or life-loop systems exist yet.
 - Hard mode rolls random stats but does not yet force a homeless/unemployed

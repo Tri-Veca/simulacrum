@@ -72,6 +72,7 @@ impl Plugin for UiPlugin {
                     create_world::mode_interaction.run_if(in_state(GamePhase::ModeSelect)),
                     (
                         preview::attach_preview_model,
+                        preview::attach_preview_animation,
                         preview::tag_preview_render_layers,
                         preview::update_preview_viewport,
                         preview::frame_preview_camera,

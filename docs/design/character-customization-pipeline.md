@@ -1,12 +1,12 @@
 # Character Customization Pipeline
 
 How the creator (and the in-game player) turns appearance choices into a
-rendered character, and what content is still needed to unlock style swapping.
+rendered character.
 
 ## The two halves
 
-The pipeline is deliberately split between **option lists** and **rendering
-recipes**, both data-driven (ADR 0003):
+The pipeline is split between **option lists** and **rendering recipes**, both
+data-driven (ADR 0003):
 
 | Concern | Data | Code |
 | --- | --- | --- |
@@ -15,117 +15,84 @@ recipes**, both data-driven (ADR 0003):
 
 `Appearance` (on `CharacterConfig`) stores the chosen option **labels**. The
 presentation layer resolves each label through `CustomizationCatalog` to a
-`CustomizationRecipe`, which is applied to the shared humanoid model.
+`CustomizationRecipe`, applied to the shared humanoid model. An option with no
+recipe is a safe no-op.
 
 ## A recipe
 
 ```json
-"skin": {
-  "Deep": { "materials": [{ "match": "body", "color": [0.35, 0.24, 0.18] }] }
+"hair": { "Long": { "group": "hair", "show": "long01" } }
+```
+
+A recipe combines three effects:
+
+- **`materials`** — tint every material whose name contains `match` by
+  multiplying `base_color`. Substring matching means `"body"` hits `Human.body`
+  and any `Human.body.001`.
+- **`group` + `show`** — mesh-slot exclusivity. `group` names a slot defined
+  under `groups` (a list of `matches` substrings + a `default`). Every mesh
+  matching the slot's `matches` is hidden, then the one matching `show` is shown.
+  `show` omitted = the whole slot is hidden (e.g. Bald).
+- **`scale`** — a whole-model scale (body types), multiplied by
+  `Appearance.height` on Y.
+
+```json
+"groups": {
+  "hair":    { "matches": ["afro","bob","braid","long","ponytail","short"], "default": "short01" },
+  "clothes": { "matches": ["casualsuit","elegantsuit","worksuit","sportsuit"], "default": "male_casualsuit06" },
+  "shoes":   { "matches": ["shoes"], "default": "shoes02" }
 }
 ```
 
-A recipe can combine three effects:
-
-- **`materials`** — tint every material whose name contains `match` by
-  multiplying `base_color`. `match` is a case-insensitive **substring**, so
-  `"body"` matches both `Human.body` (Blender export) and `Human.body.001`
-  (the retargeted export) without two entries.
-- **`meshes`** — set a mesh node visible/hidden by name substring. `"Bald"`
-  hides the `"short"` hair mesh.
-- **`scale`** — a whole-model scale (body types); multiplied by
-  `Appearance.height` on Y.
-
-An option with no recipe is a safe no-op, so adding a new option to
-`appearance.json` without a recipe never panics — it just doesn't change the
-render yet.
+Slots without a creator category (eyebrows, eyelashes, hats) still get a
+`default`, so their unused variants are hidden automatically.
 
 ## The shared model
 
-Every character is the MakeHuman hm08 body (`assets/characters/basic_human_2*.glb`,
-CC0 — see `assets/characters/CREDITS.md`). The mesh/material names the recipes
-match today:
+One character, every variant in one file:
+`assets/characters/Basic_Human_with_items_anims_rsized.glb` (CC0 — see
+`assets/characters/CREDITS.md`). It is the MakeHuman hm08 body with **all**
+hair/clothes/shoes variants skinned to **one 53-bone rig**, retargeted Mixamo
+clips (idle/walk/run/crouch/jump), and 1024²/512² textures (~59 MB). Both the
+creator preview and the in-game player use it.
 
-| Slot | Material | Mesh node |
-| --- | --- | --- |
-| Skin | `Human.body` / `Human.body.001` | `base` |
-| Eyes | `Human.high-poly` | `high-poly` |
-| Hair | `Human.short01` | `short01` |
-| Clothes | `Human.male_casualsuit06` | `male_casualsuit06` |
-| Shoes | `Human.shoes02` | `shoes02` |
+| Slot | Meshes |
+| --- | --- |
+| Hair | `afro01`, `bob01/02`, `braid01`, `long01`, `ponytail01`, `short01–04` |
+| Clothes | `male_casualsuit01–06`, `male_elegantsuit01`, `male_worksuit01` (+ 4 female) |
+| Shoes | `shoes01–06` |
+| Extras | 12 eyebrows, 4 eyelashes, 2 hats, eyes, teeth, tongue, body |
 
-The player model (`basic_human_2_t_pose_anims.glb`) additionally carries seven
-retargeted Mixamo clips; the creator preview uses the non-T-pose
-`basic_human_2.glb`. Both share one 53-bone rig, which is why animations keep
-working regardless of what meshes are shown.
+## How it stays skinned
 
-## What works today (colour only)
+Because every mesh binds to the *same* skeleton, the animation clips drive all
+of them — swapping hair or clothes is purely a `Visibility` toggle, no
+re-rigging. `presentation/customization.rs::apply_mesh_visibility` walks the
+spawned scene and applies the slot rules (last matching substring wins).
 
-- Skin tone, eye colour, hair colour, clothes colour, shoe colour (tint).
-- Hair **Bald** (hides the hair mesh).
-- Body type + height (scale).
+## Changing the model later
 
-## What needs new assets (style swapping)
+Adding a new hair/clothes/shoes variant is a **data-only change**:
 
-Style changes require **more meshes on the same rig**. The code already
-supports this — `meshes` rules toggle any number of meshes by name — it just
-has nothing else to toggle yet.
-
-### What to export (MakeHuman → Blender MPFB)
-
-Export **one** GLB from MakeHuman containing the base body **plus every style
-variant**, all bound to the same rig:
-
-- **Hair**: `short01`, `long02`, `ponytail01`, `bob01`, `buzz01`, `afro01`, …
-- **Clothes**: `male_casualsuit06`, `t_shirt01`, `jacket01`, `sweater01`, …
-- **Shoes**: `shoes02`, `boots01`, `sneakers01`, `loafers01`, …
-- **Features**: `glasses01`, `beard01`, `mustache01`, …
-
-Rules:
-
-1. **One rig for everything.** All meshes must bind to the same 53-bone
-   skeleton (same joint names/order). Then the retargeted Mixamo clips drive
-   every style with no extra work.
-2. **T-pose.** Export in T-pose and re-run the same retargeting
-   (mesh2motion.org) that produced `basic_human_2_t_pose_anims.glb`, so the
-   animation clips target the new file's bones.
-3. **Clear mesh/material names.** Name each part uniquely (e.g.
-   `Human.long02`); the recipes match by substring, so unique suffixes are what
-   make "show long, hide short" unambiguous.
-4. **Diffuse textures** with alpha for hair/beard cut-outs (as now).
-
-### After the new GLB lands
-
-This is a **data-only change**, no code:
-
-1. Drop the new file in `assets/characters/`.
-2. Add style options to `data/appearance/appearance.json` (e.g. hair: `"Long"`,
-   `"Ponytail"`).
-3. Add their recipes to `data/appearance/customization.json` (e.g. `"Long"` →
-   hide `"short"`, show `"long"`, tint `"long"`).
-4. Point `PREVIEW_MODEL_PATH` / `PLAYER_MODEL_PATH` at the new file.
+1. Export the character again with the new meshes (all on the one rig),
+   retarget via mesh2motion.org, cap textures at ≤1024², drop the `.glb` in
+   `assets/characters/`.
+2. Add the option to `appearance.json` and its recipe to `customization.json`.
+3. Point `PREVIEW_MODEL_PATH` / `PLAYER_MODEL_PATH` at the new file.
 
 ## Known limitations
 
-- **Multiplicative tinting cannot lighten.** The baked skin/hair/clothes
-  textures are multiplied by the tint, so "Blonde" hair over a dark-brown hair
-  texture comes out mid-brown, not blonde. Proper light hair / light skin needs
-  lighter base textures (or a colour that also drives a shader to desaturate).
-- **Eye colour tints the whole eye texture**, including the sclera. The current
-  eye texture is a baked brown eye; a clean blue/green eye needs per-eye
-  textures (or a separate iris material).
-- **Body shape is whole-model scale**, not per-bone. The mesh has 0 morph
-  targets, so finer builds (broad shoulders, waist) would need a
-  morph-capable export or bone-scale recipes (a future `bone_scales` recipe
-  field).
+- **Multiplicative tinting can't lighten** the baked textures (blonde over
+  brown reads mid-brown); lighter hair/skin needs lighter base textures.
+- **Eye colour tints the whole eye texture**, sclera included.
+- **Body shape is whole-model scale**, not per-bone (0 morph targets).
 
 ## Files
 
 - `src/presentation/customization.rs` — `CustomizationCatalog`, recipes, apply
   helpers.
-- `src/presentation/preview.rs` — `sync_preview_model` applies the catalog to
-  the creator preview.
-- `src/presentation/world/spawning.rs` — `apply_player_appearance` applies the
-  catalog to the in-game player.
-- `data/appearance/customization.json` — the recipes.
-- `data/appearance/appearance.json` — the option lists.
+- `src/presentation/preview.rs` — `sync_preview_model` (preview) +
+  `attach_preview_animation`.
+- `src/presentation/world/spawning.rs` — `apply_player_appearance` (in-game).
+- `data/appearance/customization.json` — groups + recipes.
+- `data/appearance/appearance.json` — option lists.

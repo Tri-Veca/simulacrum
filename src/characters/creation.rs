@@ -131,10 +131,10 @@ pub struct Appearance {
     pub skin: String,
     /// Chosen Hair option label.
     pub hair: String,
+    /// Chosen Hair Colour option label.
+    pub hair_color: String,
     /// Chosen Eyes option label.
     pub eyes: String,
-    /// Chosen Features option label.
-    pub features: String,
     /// Chosen Clothes option label.
     pub clothes: String,
     /// Chosen Shoes option label.
@@ -149,11 +149,11 @@ impl Default for Appearance {
             height: 1.0,
             body_type: "Average".to_string(),
             skin: "Medium".to_string(),
-            hair: "Brown".to_string(),
+            hair: "Short".to_string(),
+            hair_color: "Brown".to_string(),
             eyes: "Brown".to_string(),
-            features: "None".to_string(),
             clothes: "Casual".to_string(),
-            shoes: "Black".to_string(),
+            shoes: "Sneakers".to_string(),
         }
     }
 }
@@ -187,8 +187,8 @@ impl Appearance {
             "body_type" => &self.body_type,
             "skin" => &self.skin,
             "hair" => &self.hair,
+            "hair_color" => &self.hair_color,
             "eyes" => &self.eyes,
-            "features" => &self.features,
             "clothes" => &self.clothes,
             "shoes" => &self.shoes,
             _ => "",
@@ -204,8 +204,8 @@ impl Appearance {
             "body_type" => self.body_type = value,
             "skin" => self.skin = value,
             "hair" => self.hair = value,
+            "hair_color" => self.hair_color = value,
             "eyes" => self.eyes = value,
-            "features" => self.features = value,
             "clothes" => self.clothes = value,
             "shoes" => self.shoes = value,
             _ => {}

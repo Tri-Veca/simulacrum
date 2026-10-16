@@ -29,9 +29,10 @@ use crate::presentation::customization::{
 use crate::presentation::ui::creator::CreatorState;
 use crate::presentation::ui::design::{BASE_HEIGHT, BASE_WIDTH};
 
-/// The model shown in the character-creator preview (the non-T-pose, natural
-/// A-pose export, so the character stands with arms relaxed).
-pub const PREVIEW_MODEL_PATH: &str = "characters/basic_human_2.glb";
+/// The model shown in the character-creator preview. It is the retargeted
+/// export (same file as the in-game player), so the preview carries every style
+/// variant and plays the Idle clip (arms relax from the T-pose rest).
+pub const PREVIEW_MODEL_PATH: &str = "characters/Basic_Human_with_items_anims_rsized.glb";
 
 /// Render layer reserved for the preview (the town is layer 0).
 pub const PREVIEW_LAYER: u8 = 1;
@@ -67,6 +68,18 @@ pub struct PreviewLayerTagged;
 /// Marks a preview camera that has already been framed on the model.
 #[derive(Component)]
 pub struct PreviewFramed;
+
+/// Marks the spawned preview scene container (the glTF scene's parent).
+#[derive(Component)]
+pub struct PreviewScene;
+
+/// Set on the scene container once the animation player has been attached.
+#[derive(Component)]
+pub struct PreviewAnimationAttached;
+
+/// Marks the entity that carries the preview's `AnimationPlayer`.
+#[derive(Component)]
+pub struct PreviewAnimation;
 
 /// The loaded base mesh and whether its scene has been spawned.
 #[derive(Resource)]
@@ -149,6 +162,10 @@ pub fn setup_preview(mut commands: Commands, asset_server: Res<AssetServer>) {
 }
 
 /// Spawns the base-mesh scene under the preview root once the glTF has loaded.
+///
+/// The `AnimationPlayer` is attached separately (see [`attach_preview_animation`])
+/// because Bevy 0.12 resolves clip paths from the player's own entity name, which
+/// must match the clip's first path part — not the unnamed `SceneBundle` entity.
 pub fn attach_preview_model(
     mut commands: Commands,
     mut model: ResMut<PreviewModel>,
@@ -168,26 +185,62 @@ pub fn attach_preview_model(
         return;
     };
 
-    // Play an idle clip on the scene root.
-    let mut player = AnimationPlayer::default();
-    let clip = pick_clip(gltf, &["idle"])
-        .or_else(|| gltf.named_animations.values().next().cloned());
-    if let Some(clip) = clip {
-        player.play(clip);
-        player.set_repeat(RepeatAnimation::Forever);
-    }
-
     commands.entity(root).with_children(|parent| {
         parent.spawn((
             SceneBundle {
                 scene: scene.clone(),
                 ..default()
             },
-            player,
+            PreviewScene,
             PreviewEntity,
         ));
     });
     model.attached = true;
+}
+
+/// Attaches an `AnimationPlayer` to the glTF node the Idle clip targets.
+///
+/// Mirrors the in-world player's animation attach: the clip resolves its paths
+/// down from the player's entity, so we search the spawned scene for the node the
+/// clip is `compatible_with` and put the player there.
+pub fn attach_preview_animation(
+    mut commands: Commands,
+    model: Res<PreviewModel>,
+    gltf_assets: Res<Assets<Gltf>>,
+    clips: Res<Assets<AnimationClip>>,
+    scenes: Query<Entity, (With<PreviewScene>, Without<PreviewAnimationAttached>)>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+) {
+    let Some(gltf) = gltf_assets.get(&model.gltf) else {
+        return;
+    };
+    let Some(clip_handle) = pick_clip(gltf, &["idle"])
+        .or_else(|| gltf.named_animations.values().next().cloned())
+    else {
+        return;
+    };
+    let Some(clip) = clips.get(&clip_handle) else {
+        return;
+    };
+    for scene in &scenes {
+        commands.entity(scene).insert(PreviewAnimationAttached);
+        let mut stack = vec![scene];
+        while let Some(entity) = stack.pop() {
+            if let Ok(name) = names.get(entity) {
+                if clip.compatible_with(name) {
+                    let mut player = AnimationPlayer::default();
+                    player.play(clip_handle.clone());
+                    player.set_repeat(RepeatAnimation::Forever);
+                    commands.entity(entity).insert((player, PreviewAnimation));
+                    break;
+                }
+            }
+            if let Ok(kids) = children.get(entity) {
+                stack.extend(kids.iter().copied());
+            }
+        }
+    }
 }
 
 /// Puts every scene descendant on the preview render layer, and hides exporter
@@ -407,6 +460,7 @@ pub fn sync_preview_model(
     children: Query<&Children>,
     names: Query<&Name>,
     mut visibilities: Query<&mut Visibility>,
+    mut logged: Local<bool>,
 ) {
     let appearance = &state.config.appearance;
     let scale = customization_scale(appearance, &catalog);
@@ -414,7 +468,12 @@ pub fn sync_preview_model(
 
     for (root, mut transform) in &mut roots {
         transform.scale = scale;
-        apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
+        let (shown, hidden) =
+            apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
+        if !*logged && shown + hidden > 0 {
+            info!("preview mesh visibility: {shown} shown, {hidden} hidden");
+            *logged = true;
+        }
     }
 
     let Some(gltf) = gltf_assets.get(&model.gltf) else {

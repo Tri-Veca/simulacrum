@@ -11,6 +11,10 @@
 # Bevy
 /assets/**/*.meta
 
+# Oversized original character exports (superseded by the *_rsized_* versions)
+/assets/characters/Basic_Human_with_items.glb
+/assets/characters/Basic_Human_with_items_anims.glb
+
 # OS
 .DS_Store
 Thumbs.db
