@@ -378,7 +378,7 @@ fn spawn_appearance_panel(stage: &mut ChildBuilder, catalog: &AppearanceCatalog,
                 flex_row(panel, top, |row| {
                     label(row, &label_text, LABEL_W, 30.0, INK);
                     dynamic_text(row, CreatorText::Appearance(index), VALUE_W, 30.0);
-                    small_button(row, art, "−", CreatorAction::AppearanceStep(index, -1));
+                    small_button(row, art, "-", CreatorAction::AppearanceStep(index, -1));
                     small_button(row, art, "+", CreatorAction::AppearanceStep(index, 1));
                 });
             }
@@ -406,7 +406,7 @@ fn spawn_stats_panel(stage: &mut ChildBuilder, art: &UiArt) {
                 let top = (index as f32 + 1.0) * ROW_STEP;
                 flex_row(panel, top, |row| {
                     label(row, STAT_LABELS[index], LABEL_W, 30.0, INK);
-                    small_button(row, art, "−", CreatorAction::StatDown(index));
+                    small_button(row, art, "-", CreatorAction::StatDown(index));
                     dynamic_text(row, CreatorText::Stat(index), 90.0, 30.0);
                     small_button(row, art, "+", CreatorAction::StatUp(index));
                 });
@@ -435,7 +435,7 @@ fn spawn_stats_panel(stage: &mut ChildBuilder, art: &UiArt) {
             flex_row(panel, 8.0 * ROW_STEP, |row| {
                 label(row, "Personality", LABEL_W, 30.0, INK);
                 dynamic_text(row, CreatorText::Mbti, VALUE_W + 140.0, 30.0);
-                small_button(row, art, "▼", CreatorAction::MbtiToggle);
+                small_button(row, art, "v", CreatorAction::MbtiToggle);
             });
         });
 }

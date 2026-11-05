@@ -29,52 +29,57 @@ use materials::{CircleMaterial, CircleUniform, GradientMaterial, GradientUniform
 
 // ---- Layout (baseline px) --------------------------------------------------
 
-/// The need icons and inventory panel were requested 30% smaller.
-const HUD_SCALE: f32 = 0.7;
+/// The need icons were requested 30% smaller.
+const ICON_SCALE: f32 = 0.7;
+/// The inventory panel was then requested 10% larger than that.
+const PANEL_SCALE: f32 = ICON_SCALE * 1.1;
 
 const LEFT: f32 = 32.0;
 const CLOCK_TOP: f32 = 24.0;
-const CLOCK_SIZE: f32 = 36.0;
+const CLOCK_SIZE: f32 = 26.0;
 
 const HEALTH_LEFT: f32 = 32.0;
 const HEALTH_TOP: f32 = 98.0;
-const HEALTH_W: f32 = 340.0;
-const HEALTH_H: f32 = 36.0;
+const HEALTH_W: f32 = 280.0;
+const HEALTH_H: f32 = 30.0;
 
-const ICON_SIZE: f32 = 98.0 * HUD_SCALE;
-const ICON_GAP: f32 = 12.0 * HUD_SCALE;
+// The glyph keeps its size; a thicker ring hugs it more tightly, so the overall
+// circle ends up smaller than the old 30%-scaled one.
+const ICON_GLYPH: f32 = 46.0 * ICON_SCALE;
+const ICON_RING: f32 = 5.5;
+const ICON_PADDING: f32 = 4.0;
+const ICON_SIZE: f32 = ICON_GLYPH + 2.0 * (ICON_RING + ICON_PADDING);
+const ICON_GAP: f32 = 6.0;
 const ICON_BOTTOM: f32 = 32.0;
-const ICON_GLYPH: f32 = 46.0 * HUD_SCALE;
-const ICON_RING: f32 = 5.0 * HUD_SCALE;
 
 const PANEL_RIGHT: f32 = 24.0;
 const PANEL_TOP: f32 = 24.0;
-const PANEL_W: f32 = 654.0 * HUD_SCALE;
-const PANEL_H: f32 = 1032.0 * HUD_SCALE;
-const PANEL_RADIUS: f32 = 6.0 * HUD_SCALE;
-const PANEL_INSET: f32 = 37.0 * HUD_SCALE;
-const HEADER_TOP: f32 = 20.0 * HUD_SCALE;
-const HEADER_H: f32 = 52.0 * HUD_SCALE;
-const SLOT_TOP: f32 = 108.0 * HUD_SCALE;
-const SLOT_SIZE: f32 = 100.0 * HUD_SCALE;
-const SLOT_GAP: f32 = 20.0 * HUD_SCALE;
+const PANEL_W: f32 = 654.0 * PANEL_SCALE;
+const PANEL_H: f32 = 1032.0 * PANEL_SCALE;
+const PANEL_RADIUS: f32 = 6.0 * PANEL_SCALE;
+const PANEL_INSET: f32 = 37.0 * PANEL_SCALE;
+const HEADER_TOP: f32 = 20.0 * PANEL_SCALE;
+const HEADER_H: f32 = 52.0 * PANEL_SCALE;
+const SLOT_TOP: f32 = 108.0 * PANEL_SCALE;
+const SLOT_SIZE: f32 = 100.0 * PANEL_SCALE;
+const SLOT_GAP: f32 = 20.0 * PANEL_SCALE;
 const SLOT_COLS: usize = 5;
 const SLOT_ROWS: usize = 3;
-const MONEY_RIGHT: f32 = 56.0 * HUD_SCALE;
-const MONEY_BOTTOM: f32 = 40.0 * HUD_SCALE;
-const MONEY_SIZE: f32 = 52.0 * HUD_SCALE;
-const TITLE_SIZE: f32 = 30.0 * HUD_SCALE;
-const SLOT_NUMBER_SIZE: f32 = 15.0 * HUD_SCALE;
-const FULLSCREEN_SIZE: f32 = 52.0 * HUD_SCALE;
-const FULLSCREEN_GLYPH: f32 = 26.0 * HUD_SCALE;
+const MONEY_RIGHT: f32 = 56.0 * PANEL_SCALE;
+const MONEY_BOTTOM: f32 = 40.0 * PANEL_SCALE;
+const MONEY_SIZE: f32 = 52.0 * PANEL_SCALE;
+const TITLE_SIZE: f32 = 30.0 * PANEL_SCALE;
+const SLOT_NUMBER_SIZE: f32 = 15.0 * PANEL_SCALE;
+const FULLSCREEN_SIZE: f32 = 52.0 * PANEL_SCALE;
+const FULLSCREEN_GLYPH: f32 = 26.0 * PANEL_SCALE;
 
 const STAMINA_SIZE: f32 = 64.0;
 const STAMINA_INNER: f32 = 0.45;
 
 /// Shadow blur radius (baseline px).
-const SHADOW_SOFTNESS: f32 = 18.0 * HUD_SCALE;
+const SHADOW_SOFTNESS: f32 = 18.0 * PANEL_SCALE;
 /// Shadow vertical offset.
-const SHADOW_OFFSET_Y: f32 = 14.0 * HUD_SCALE;
+const SHADOW_OFFSET_Y: f32 = 14.0 * PANEL_SCALE;
 
 // ---- Design tokens ---------------------------------------------------------
 
@@ -646,7 +651,7 @@ fn spawn_hud(
                             .with_children(|button| {
                                 button.spawn(ImageBundle {
                                     image: UiImage::new(
-                                        asset_server.load("icons/white/arrow-230_32.png"),
+                                        asset_server.load("icons/white/icons8-fullscreen-50.png"),
                                     ),
                                     style: Style {
                                         width: Val::Px(FULLSCREEN_GLYPH),
@@ -773,7 +778,7 @@ fn spawn_hud(
             ))
             .with_children(|overlay| {
                 overlay.spawn(TextBundle::from_section(
-                    "Fullscreen  ·  Inventory   Logs   Stats",
+                    "Fullscreen  -  Inventory   Logs   Stats",
                     TextStyle {
                         font_size: 34.0,
                         color: Color::WHITE,
@@ -910,7 +915,7 @@ fn format_time(minutes: u32) -> String {
 }
 
 fn update_outlined_text(stats: Res<PlayerStats>, mut texts: Query<(&OutlinedLabel, &mut Text)>) {
-    let clock = format!("Day {} · {}", stats.day, format_time(stats.minutes));
+    let clock = format!("Day {} - {}", stats.day, format_time(stats.minutes));
     let money = format!("${}", stats.money);
     for (label, mut text) in &mut texts {
         let value = match label {

@@ -82,7 +82,7 @@ pub fn setup_worlds(mut commands: Commands, art: Res<UiArt>, list: Res<WorldList
         } else {
             for (index, world) in list.worlds.iter().take(5).enumerate() {
                 let top = 260.0 + index as f32 * 110.0;
-                let label = format!("{}  ·  {}  ·  {}", world.name, world.region, world.mode);
+                let label = format!("{}  -  {}  -  {}", world.name, world.region, world.mode);
                 design::button(
                     stage,
                     &art,

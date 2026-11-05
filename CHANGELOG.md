@@ -119,6 +119,12 @@ milestones in `ROADMAP.md`.
   button toggles a dev mode that reveals the bean/tick/voice overlay (plus the
   selected bean's name/mood/goal/tier), the narrative event log, and the harness
   indicator — repositioned top-centre and bottom-centre so they clear the HUD.
+  The fullscreen button now uses the supplied fullscreen icon; the inventory
+  panel is 10% larger; the need icons use a thicker ring hugging a smaller
+  circle (glyph size unchanged) with a tighter gap; and the health bar and
+  clock text are smaller. The bundled font is a 95-glyph subset that lacks
+  `−` (U+2212), `▼` (U+25BC), and `·` (U+00B7), so every menu label now uses
+  ASCII equivalents (`-`, `v`) instead of rendering tofu boxes.
 
 ### Fixed
 

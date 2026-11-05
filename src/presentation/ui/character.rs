@@ -179,9 +179,9 @@ pub fn update_nameplates(
                 let selected = selection.id == Some(plate.character_id);
 
                 let value = if selected {
-                    format!("> {name} · {} <", tier.label())
+                    format!("> {name} - {} <", tier.label())
                 } else {
-                    format!("{name} · {}", tier.label())
+                    format!("{name} - {}", tier.label())
                 };
                 if text.sections[0].value != value {
                     text.sections[0].value = value;

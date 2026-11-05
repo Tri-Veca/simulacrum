@@ -224,7 +224,7 @@ fn spawn_locked_region(stage: &mut ChildBuilder, top: f32, number: usize) {
         })
         .with_children(|slot| {
             slot.spawn(TextBundle::from_section(
-                format!("Region {number} · coming soon"),
+                format!("Region {number} - coming soon"),
                 TextStyle {
                     font_size: 30.0,
                     color: INK_MUTED,
