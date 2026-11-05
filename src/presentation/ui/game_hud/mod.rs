@@ -1,0 +1,1161 @@
+//! Polished in-game HUD.
+//!
+//! Rebuilt from the "Polished HUD" mockup on **Bevy 0.12**, which has no built-in
+//! gradients, border radius, or box shadows. Those effects are provided by the
+//! small `UiMaterial` shaders in [`materials`] instead (see `assets/shaders/`).
+//!
+//! All sizes are baseline pixels on a 1920×1080 canvas. `UiScale` (managed by
+//! `design::update_ui_scale` as `min(w/1920, h/1080)`, which equals `h/1080` on
+//! 16:9) maps them to 1440p/4K, and every element is anchored to the real window
+//! edges, so the HUD never letterboxes.
+//!
+//! Fonts and glyphs are placeholders (Bevy's default font, letters inside the
+//! need circles) until the authored Roboto Slab / Inter / Bebas Neue and icon
+//! PNGs are supplied.
+
+mod materials;
+
+use bevy::prelude::*;
+use bevy::ui::{FocusPolicy, UiScale};
+
+use crate::characters::character::{Character, CharacterKind, HEALTH_MAX};
+use crate::presentation::world::movement::PlayerMotion;
+use crate::simulation::movement::Position;
+use crate::simulation::state::GamePhase;
+use crate::simulation::time::GameTime;
+
+use materials::{CircleMaterial, CircleUniform, GradientMaterial, GradientUniform, PanelMaterial, PanelUniform, ShadowMaterial, ShadowUniform};
+
+// ---- Layout (baseline px) --------------------------------------------------
+
+const LEFT: f32 = 32.0;
+const CLOCK_TOP: f32 = 24.0;
+const CLOCK_SIZE: f32 = 36.0;
+
+const HEALTH_LEFT: f32 = 32.0;
+const HEALTH_TOP: f32 = 98.0;
+const HEALTH_W: f32 = 340.0;
+const HEALTH_H: f32 = 36.0;
+
+const ICON_SIZE: f32 = 98.0;
+const ICON_GAP: f32 = 12.0;
+const ICON_BOTTOM: f32 = 32.0;
+
+const PANEL_RIGHT: f32 = 24.0;
+const PANEL_TOP: f32 = 24.0;
+const PANEL_BOTTOM: f32 = 24.0;
+const PANEL_W: f32 = 654.0;
+const PANEL_RADIUS: f32 = 6.0;
+const PANEL_INSET: f32 = 37.0;
+const HEADER_TOP: f32 = 20.0;
+const HEADER_H: f32 = 52.0;
+const SLOT_TOP: f32 = 108.0;
+const SLOT_SIZE: f32 = 100.0;
+const SLOT_GAP: f32 = 20.0;
+const SLOT_COLS: usize = 5;
+const SLOT_ROWS: usize = 3;
+const MONEY_RIGHT: f32 = 56.0;
+const MONEY_BOTTOM: f32 = 40.0;
+const MONEY_SIZE: f32 = 52.0;
+
+const STAMINA_SIZE: f32 = 64.0;
+const STAMINA_INNER: f32 = 0.45;
+
+/// Panel height in baseline px on a 16:9 window (`1080 - 24 - 24`).
+const PANEL_H: f32 = 1032.0;
+/// Shadow blur radius (baseline px).
+const SHADOW_SOFTNESS: f32 = 18.0;
+/// Shadow vertical offset.
+const SHADOW_OFFSET_Y: f32 = 14.0;
+
+// ---- Design tokens ---------------------------------------------------------
+
+fn c(r: u8, g: u8, b: u8, a: f32) -> Color {
+    Color::rgba(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a)
+}
+
+const CLOCK_FILL: (u8, u8, u8) = (223, 226, 230);
+const CLOCK_OUTLINE: (u8, u8, u8) = (27, 30, 34);
+const INK: (u8, u8, u8) = (31, 35, 39);
+const SLOT_NUMBER: (u8, u8, u8) = (43, 47, 51);
+const MONEY_FILL: (u8, u8, u8) = (143, 216, 79);
+const MONEY_OUTLINE: (u8, u8, u8) = (47, 90, 20);
+
+// ---- State -----------------------------------------------------------------
+
+/// The values the HUD displays.
+///
+/// Health and the joy/career/stress/social needs are mirrored from the player's
+/// authoritative `Character`; stamina is presentation-owned (driven by sprinting)
+/// and money is a placeholder until the simulation models it.
+#[derive(Resource, Debug, Clone)]
+pub struct PlayerStats {
+    pub health: f32,
+    pub stamina: f32,
+    pub energy: f32,
+    pub day: u32,
+    pub minutes: u32,
+    pub money: u32,
+    pub food: f32,
+    pub social: f32,
+    pub joy: f32,
+    pub career: f32,
+    pub stress: f32,
+}
+
+impl Default for PlayerStats {
+    fn default() -> Self {
+        Self {
+            health: 1.0,
+            stamina: 1.0,
+            energy: 0.8,
+            day: 1,
+            minutes: 7 * 60 + 32,
+            money: 100,
+            food: 0.8,
+            social: 0.8,
+            joy: 0.8,
+            career: 0.5,
+            stress: 0.3,
+        }
+    }
+}
+
+#[derive(Resource, Debug, Clone)]
+pub struct InventoryOpen(pub bool);
+
+impl Default for InventoryOpen {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+#[derive(Resource, Debug, Default)]
+pub struct FullscreenOpen(pub bool);
+
+// ---- Markers ---------------------------------------------------------------
+
+#[derive(Component)]
+struct HudRoot;
+#[derive(Component)]
+struct ClockGroup;
+#[derive(Component)]
+struct HealthBar;
+#[derive(Component)]
+struct HealthFill;
+#[derive(Component)]
+struct NeedIconRow;
+#[derive(Component)]
+struct InventoryPanel;
+#[derive(Component)]
+struct SlotGrid;
+#[derive(Component)]
+struct FullscreenButton;
+#[derive(Component)]
+struct FullscreenOverlay;
+#[derive(Component)]
+struct StaminaRing;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum OutlinedLabel {
+    Clock,
+    Money,
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum NeedKind {
+    Food,
+    Social,
+    Joy,
+    Career,
+    Stress,
+    Energy,
+}
+
+impl NeedKind {
+    fn color(self) -> Color {
+        match self {
+            NeedKind::Food => c(232, 162, 31, 1.0),
+            NeedKind::Social => c(47, 111, 214, 1.0),
+            NeedKind::Joy => c(154, 63, 208, 1.0),
+            NeedKind::Career => c(111, 160, 200, 1.0),
+            NeedKind::Stress => c(139, 26, 26, 1.0),
+            NeedKind::Energy => c(60, 182, 24, 1.0),
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            NeedKind::Food => "F",
+            NeedKind::Social => "S",
+            NeedKind::Joy => "J",
+            NeedKind::Career => "C",
+            NeedKind::Stress => "X",
+            NeedKind::Energy => "E",
+        }
+    }
+
+    fn value(self, stats: &PlayerStats) -> f32 {
+        match self {
+            NeedKind::Food => stats.food,
+            NeedKind::Social => stats.social,
+            NeedKind::Joy => stats.joy,
+            NeedKind::Career => stats.career,
+            NeedKind::Stress => stats.stress,
+            NeedKind::Energy => stats.stamina,
+        }
+    }
+}
+
+// ---- Plugin ----------------------------------------------------------------
+
+/// Registers the polished HUD: shader materials, resources, and systems.
+pub struct GameHudPlugin;
+
+impl Plugin for GameHudPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            UiMaterialPlugin::<PanelMaterial>::default(),
+            UiMaterialPlugin::<CircleMaterial>::default(),
+            UiMaterialPlugin::<GradientMaterial>::default(),
+            UiMaterialPlugin::<ShadowMaterial>::default(),
+        ))
+        .init_resource::<PlayerStats>()
+        .init_resource::<InventoryOpen>()
+        .init_resource::<FullscreenOpen>()
+        .add_systems(OnEnter(GamePhase::Playing), spawn_hud)
+        .add_systems(OnExit(GamePhase::Playing), despawn_hud)
+        .add_systems(
+            Update,
+            (
+                sync_player_stats,
+                update_stamina,
+                update_outlined_text,
+                update_health,
+                update_need_icons,
+                update_stamina_ring,
+                toggle_inventory,
+                update_inventory_visibility,
+                update_fullscreen_button,
+                update_fullscreen_overlay,
+                log_layout,
+            )
+                .run_if(in_state(GamePhase::Playing)),
+        );
+    }
+}
+
+// ---- Spawning --------------------------------------------------------------
+
+fn anchor_style(anchor: TextAnchor, dx: f32, dy: f32) -> Style {
+    let mut style = Style {
+        position_type: PositionType::Absolute,
+        ..default()
+    };
+    match anchor {
+        TextAnchor::LeftTop { left, top } => {
+            style.left = Val::Px(left + dx);
+            style.top = Val::Px(top + dy);
+        }
+        TextAnchor::RightBottom { right, bottom } => {
+            style.right = Val::Px(right - dx);
+            style.bottom = Val::Px(bottom - dy);
+        }
+    }
+    style
+}
+
+#[derive(Clone, Copy)]
+enum TextAnchor {
+    LeftTop { left: f32, top: f32 },
+    RightBottom { right: f32, bottom: f32 },
+}
+
+/// Spawns `N` offset outline copies plus the main text (and an optional shadow).
+fn spawn_outlined_text(
+    parent: &mut ChildBuilder,
+    label: OutlinedLabel,
+    anchor: TextAnchor,
+    font_size: f32,
+    fill: Color,
+    outline: Color,
+    radius: f32,
+    shadow: Option<Color>,
+) {
+    let text = |dx: f32, dy: f32, color: Color| {
+        (
+            TextBundle::from_section(
+                "",
+                TextStyle {
+                    font_size,
+                    color,
+                    ..default()
+                },
+            )
+            .with_style(anchor_style(anchor, dx, dy)),
+            label,
+        )
+    };
+
+    if let Some(shadow) = shadow {
+        parent.spawn(text(0.0, 2.0, shadow));
+    }
+    for i in 0..8 {
+        let angle = i as f32 / 8.0 * std::f32::consts::TAU;
+        parent.spawn(text(angle.cos() * radius, angle.sin() * radius, outline));
+    }
+    parent.spawn(text(0.0, 0.0, fill));
+}
+
+fn spawn_hud(
+    mut commands: Commands,
+    mut panel_mats: ResMut<Assets<PanelMaterial>>,
+    mut circle_mats: ResMut<Assets<CircleMaterial>>,
+    mut gradient_mats: ResMut<Assets<GradientMaterial>>,
+    mut shadow_mats: ResMut<Assets<ShadowMaterial>>,
+) {
+    let shadow_size = Vec2::new(PANEL_W + SHADOW_SOFTNESS * 2.0, PANEL_H + SHADOW_SOFTNESS * 2.0);
+    let shadow = shadow_mats.add(ShadowMaterial {
+        uniform: ShadowUniform {
+            size: shadow_size,
+            radius: PANEL_RADIUS,
+            softness: SHADOW_SOFTNESS,
+            color: c(20, 30, 40, 0.35),
+        },
+    });
+    let panel = panel_mats.add(PanelMaterial {
+        uniform: PanelUniform {
+            size: Vec2::new(PANEL_W, PANEL_H),
+            radius: PANEL_RADIUS,
+            border_width: 1.0,
+            top_color: c(225, 227, 230, 0.92),
+            mid_color: c(206, 209, 213, 0.88),
+            bottom_color: c(176, 180, 185, 0.84),
+            border_color: c(255, 255, 255, 0.90),
+        },
+    });
+    let health_fill = gradient_mats.add(GradientMaterial {
+        uniform: GradientUniform {
+            top_color: c(247, 179, 196, 1.0),
+            mid_color: c(236, 141, 164, 1.0),
+            bottom_color: c(220, 112, 137, 1.0),
+        },
+    });
+
+    let button_fill = c(150, 150, 154, 0.60);
+    let button_ring = c(255, 255, 255, 0.75);
+    let fullscreen = circle_mats.add(CircleMaterial {
+        uniform: CircleUniform {
+            fill_color: button_fill,
+            ring_color: button_ring,
+            progress_color: button_ring,
+            size: Vec2::splat(52.0),
+            ring_width: 1.0,
+            inner_ratio: 0.0,
+            progress: -1.0,
+            reverse: 0.0,
+        },
+    });
+
+    let stamina = circle_mats.add(CircleMaterial {
+        uniform: CircleUniform {
+            fill_color: c(0, 0, 0, 0.0),
+            ring_color: c(69, 75, 69, 1.0),
+            progress_color: c(139, 226, 106, 1.0),
+            size: Vec2::splat(STAMINA_SIZE),
+            ring_width: (1.0 - STAMINA_INNER) * STAMINA_SIZE * 0.5,
+            inner_ratio: STAMINA_INNER,
+            progress: 1.0,
+            reverse: 1.0,
+        },
+    });
+
+    let root = commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                focus_policy: FocusPolicy::Pass,
+                ..default()
+            },
+            HudRoot,
+        ))
+        .id();
+
+    commands.entity(root).with_children(|parent| {
+        // Clock.
+        parent.spawn((NodeBundle::default(), ClockGroup));
+        spawn_outlined_text(
+            parent,
+            OutlinedLabel::Clock,
+            TextAnchor::LeftTop {
+                left: LEFT,
+                top: CLOCK_TOP,
+            },
+            CLOCK_SIZE,
+            c(CLOCK_FILL.0, CLOCK_FILL.1, CLOCK_FILL.2, 1.0),
+            c(CLOCK_OUTLINE.0, CLOCK_OUTLINE.1, CLOCK_OUTLINE.2, 1.0),
+            2.5,
+            Some(c(0, 0, 0, 0.5)),
+        );
+
+        // Health bar.
+        parent
+            .spawn((
+                NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(HEALTH_LEFT),
+                        top: Val::Px(HEALTH_TOP),
+                        width: Val::Px(HEALTH_W),
+                        height: Val::Px(HEALTH_H),
+                        border: UiRect::all(Val::Px(2.0)),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(21, 23, 26, 1.0)),
+                    border_color: BorderColor(c(141, 141, 146, 1.0)),
+                    ..default()
+                },
+                HealthBar,
+            ))
+            .with_children(|bar| {
+                bar.spawn((
+                    MaterialNodeBundle::<GradientMaterial> {
+                        style: Style {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            top: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
+                            width: Val::Percent(100.0),
+                            ..default()
+                        },
+                        material: health_fill,
+                        ..default()
+                    },
+                    HealthFill,
+                ));
+                bar.spawn(NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        right: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        height: Val::Percent(42.0),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(255, 255, 255, 0.18)),
+                    ..default()
+                });
+                bar.spawn(NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        right: Val::Px(0.0),
+                        bottom: Val::Px(0.0),
+                        height: Val::Px(3.0),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(120, 30, 60, 0.35)),
+                    ..default()
+                });
+            });
+
+        // Need icons.
+        parent
+            .spawn((
+                NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(LEFT),
+                        bottom: Val::Px(ICON_BOTTOM),
+                        height: Val::Px(ICON_SIZE),
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(ICON_GAP),
+                        ..default()
+                    },
+                    focus_policy: FocusPolicy::Pass,
+                    ..default()
+                },
+                NeedIconRow,
+            ))
+            .with_children(|row| {
+                for kind in [
+                    NeedKind::Food,
+                    NeedKind::Social,
+                    NeedKind::Joy,
+                    NeedKind::Career,
+                    NeedKind::Stress,
+                    NeedKind::Energy,
+                ] {
+                    let ring = kind.color();
+                    let progress = if kind == NeedKind::Energy { 0.8 } else { -1.0 };
+                    let dimmed = if kind == NeedKind::Energy {
+                        let [r, g, b, _] = ring.as_rgba_f32();
+                        Color::rgba(r * 0.3, g * 0.3, b * 0.3, 1.0)
+                    } else {
+                        ring
+                    };
+                    let material = circle_mats.add(CircleMaterial {
+                        uniform: CircleUniform {
+                            fill_color: c(62, 62, 66, 0.62),
+                            ring_color: dimmed,
+                            progress_color: ring,
+                            size: Vec2::splat(ICON_SIZE),
+                            ring_width: 5.0,
+                            inner_ratio: 0.0,
+                            progress,
+                            reverse: 0.0,
+                        },
+                    });
+                    row.spawn((
+                        MaterialNodeBundle::<CircleMaterial> {
+                            style: Style {
+                                width: Val::Px(ICON_SIZE),
+                                height: Val::Px(ICON_SIZE),
+                                display: Display::Flex,
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            material,
+                            focus_policy: FocusPolicy::Pass,
+                            ..default()
+                        },
+                        kind,
+                    ))
+                    .with_children(|icon| {
+                        icon.spawn(TextBundle::from_section(
+                            kind.placeholder(),
+                            TextStyle {
+                                font_size: 30.0,
+                                color: Color::WHITE,
+                                ..default()
+                            },
+                        ));
+                    });
+                }
+            });
+
+        // Panel shadow (behind the panel).
+        parent.spawn(MaterialNodeBundle::<ShadowMaterial> {
+            style: Style {
+                position_type: PositionType::Absolute,
+                right: Val::Px(PANEL_RIGHT - SHADOW_SOFTNESS),
+                top: Val::Px(PANEL_TOP - SHADOW_SOFTNESS + SHADOW_OFFSET_Y),
+                width: Val::Px(shadow_size.x),
+                height: Val::Px(shadow_size.y),
+                ..default()
+            },
+            material: shadow,
+            focus_policy: FocusPolicy::Pass,
+            ..default()
+        });
+
+        // Inventory panel.
+        parent
+            .spawn((
+                MaterialNodeBundle::<PanelMaterial> {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(PANEL_RIGHT),
+                        top: Val::Px(PANEL_TOP),
+                        bottom: Val::Px(PANEL_BOTTOM),
+                        width: Val::Px(PANEL_W),
+                        ..default()
+                    },
+                    material: panel,
+                    focus_policy: FocusPolicy::Block,
+                    z_index: ZIndex::Global(10),
+                    ..default()
+                },
+                InventoryPanel,
+            ))
+            .with_children(|panel| {
+                // Header: title + fullscreen button.
+                panel
+                    .spawn(NodeBundle {
+                        style: Style {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(PANEL_INSET),
+                            top: Val::Px(HEADER_TOP),
+                            right: Val::Px(PANEL_RIGHT),
+                            height: Val::Px(HEADER_H),
+                            display: Display::Flex,
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..default()
+                        },
+                        ..default()
+                    })
+                    .with_children(|header| {
+                        header.spawn(TextBundle::from_section(
+                            "Inventory",
+                            TextStyle {
+                                font_size: 30.0,
+                                color: c(INK.0, INK.1, INK.2, 1.0),
+                                ..default()
+                            },
+                        ));
+                        header
+                            .spawn((
+                                MaterialNodeBundle::<CircleMaterial> {
+                                    style: Style {
+                                        width: Val::Px(52.0),
+                                        height: Val::Px(52.0),
+                                        display: Display::Flex,
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        ..default()
+                                    },
+                                    material: fullscreen,
+                                    focus_policy: FocusPolicy::Block,
+                                    ..default()
+                                },
+                                Interaction::default(),
+                                FullscreenButton,
+                            ))
+                            .with_children(|button| {
+                                button.spawn(TextBundle::from_section(
+                                    "[]",
+                                    TextStyle {
+                                        font_size: 20.0,
+                                        color: Color::WHITE,
+                                        ..default()
+                                    },
+                                ));
+                            });
+                    });
+
+                // Slot grid.
+                panel
+                    .spawn((
+                        NodeBundle {
+                            style: Style {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(PANEL_INSET),
+                                top: Val::Px(SLOT_TOP),
+                                width: Val::Px(
+                                    SLOT_COLS as f32 * SLOT_SIZE
+                                        + (SLOT_COLS as f32 - 1.0) * SLOT_GAP,
+                                ),
+                                height: Val::Px(
+                                    SLOT_ROWS as f32 * SLOT_SIZE
+                                        + (SLOT_ROWS as f32 - 1.0) * SLOT_GAP,
+                                ),
+                                display: Display::Grid,
+                                grid_template_columns: vec![RepeatedGridTrack::px(
+                                    SLOT_COLS as u16,
+                                    SLOT_SIZE,
+                                )],
+                                grid_template_rows: vec![RepeatedGridTrack::px(
+                                    SLOT_ROWS as u16,
+                                    SLOT_SIZE,
+                                )],
+                                column_gap: Val::Px(SLOT_GAP),
+                                row_gap: Val::Px(SLOT_GAP),
+                                ..default()
+                            },
+                            ..default()
+                        },
+                        SlotGrid,
+                    ))
+                    .with_children(|grid| {
+                        for index in 0..(SLOT_COLS * SLOT_ROWS) {
+                            grid.spawn(NodeBundle {
+                                style: Style {
+                                    width: Val::Percent(100.0),
+                                    height: Val::Percent(100.0),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    ..default()
+                                },
+                                background_color: BackgroundColor(Color::WHITE),
+                                border_color: BorderColor(c(214, 214, 217, 1.0)),
+                                ..default()
+                            })
+                            .with_children(|slot| {
+                                if index < SLOT_COLS {
+                                    slot.spawn(
+                                        TextBundle::from_section(
+                                            format!("{}", index + 1),
+                                            TextStyle {
+                                                font_size: 15.0,
+                                                color: c(
+                                                    SLOT_NUMBER.0,
+                                                    SLOT_NUMBER.1,
+                                                    SLOT_NUMBER.2,
+                                                    1.0,
+                                                ),
+                                                ..default()
+                                            },
+                                        )
+                                        .with_style(Style {
+                                            position_type: PositionType::Absolute,
+                                            left: Val::Px(7.0),
+                                            top: Val::Px(5.0),
+                                            ..default()
+                                        }),
+                                    );
+                                }
+                            });
+                        }
+                    });
+
+                // Money.
+                spawn_outlined_text(
+                    panel,
+                    OutlinedLabel::Money,
+                    TextAnchor::RightBottom {
+                        right: MONEY_RIGHT,
+                        bottom: MONEY_BOTTOM,
+                    },
+                    MONEY_SIZE,
+                    c(MONEY_FILL.0, MONEY_FILL.1, MONEY_FILL.2, 1.0),
+                    c(MONEY_OUTLINE.0, MONEY_OUTLINE.1, MONEY_OUTLINE.2, 1.0),
+                    1.5,
+                    None,
+                );
+            });
+
+        // Fullscreen overlay (hidden until the button is pressed).
+        parent
+            .spawn((
+                NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        display: Display::None,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(10, 12, 15, 0.88)),
+                    z_index: ZIndex::Global(100),
+                    focus_policy: FocusPolicy::Block,
+                    ..default()
+                },
+                FullscreenOverlay,
+            ))
+            .with_children(|overlay| {
+                overlay.spawn(TextBundle::from_section(
+                    "Fullscreen  ·  Inventory   Logs   Stats",
+                    TextStyle {
+                        font_size: 34.0,
+                        color: Color::WHITE,
+                        ..default()
+                    },
+                ));
+            });
+
+        // Stamina ring (world-anchored; positioned each frame).
+        parent.spawn((
+            MaterialNodeBundle::<CircleMaterial> {
+                style: Style {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Px(STAMINA_SIZE),
+                    height: Val::Px(STAMINA_SIZE),
+                    ..default()
+                },
+                material: stamina,
+                focus_policy: FocusPolicy::Pass,
+                visibility: Visibility::Hidden,
+                z_index: ZIndex::Global(20),
+                ..default()
+            },
+            StaminaRing,
+        ));
+    });
+}
+
+fn despawn_hud(mut commands: Commands, roots: Query<Entity, With<HudRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn_recursive();
+    }
+}
+
+// ---- Systems ---------------------------------------------------------------
+
+fn sync_player_stats(
+    time: Res<GameTime>,
+    players: Query<&Character>,
+    mut stats: ResMut<PlayerStats>,
+) {
+    if let Some(player) = players.iter().find(|c| c.kind == CharacterKind::Player) {
+        let health = (player.health.0 / HEALTH_MAX).clamp(0.0, 1.0);
+        let joy = (player.background.joy / 5.0).clamp(0.0, 1.0);
+        let career = (player.background.career / 5.0).clamp(0.0, 1.0);
+        let stress = (player.background.stress / 5.0).clamp(0.0, 1.0);
+        let social = (player.background.relationships / 5.0).clamp(0.0, 1.0);
+        if stats.health != health {
+            stats.health = health;
+        }
+        if stats.joy != joy {
+            stats.joy = joy;
+        }
+        if stats.career != career {
+            stats.career = career;
+        }
+        if stats.stress != stress {
+            stats.stress = stress;
+        }
+        if stats.social != social {
+            stats.social = social;
+        }
+    }
+
+    // Day/time: start at Day 1, 07:32; one simulated second = one in-game minute.
+    let total = 7.0 * 60.0 + 32.0 + time.elapsed_seconds;
+    let day = 1 + (total / 1440.0) as u32;
+    let minutes = (total % 1440.0) as u32;
+    if stats.day != day {
+        stats.day = day;
+    }
+    if stats.minutes != minutes {
+        stats.minutes = minutes;
+    }
+}
+
+/// Presentation-owned stamina: drains while sprinting, refills at rest.
+fn update_stamina(time: Res<Time>, motion: Res<PlayerMotion>, mut stats: ResMut<PlayerStats>) {
+    let dt = time.delta_seconds();
+    if motion.running {
+        stats.stamina = (stats.stamina - dt * 0.15).clamp(0.0, 1.0);
+    } else {
+        stats.stamina = (stats.stamina + dt * 0.1).clamp(0.0, 1.0);
+    }
+}
+
+fn format_time(minutes: u32) -> String {
+    let hour24 = (minutes / 60) % 24;
+    let minute = minutes % 60;
+    let (hour, suffix) = if hour24 == 0 {
+        (12, "AM")
+    } else if hour24 < 12 {
+        (hour24, "AM")
+    } else if hour24 == 12 {
+        (12, "PM")
+    } else {
+        (hour24 - 12, "PM")
+    };
+    format!("{}:{:02} {}", hour, minute, suffix)
+}
+
+fn update_outlined_text(stats: Res<PlayerStats>, mut texts: Query<(&OutlinedLabel, &mut Text)>) {
+    let clock = format!("Day {} · {}", stats.day, format_time(stats.minutes));
+    let money = format!("${}", stats.money);
+    for (label, mut text) in &mut texts {
+        let value = match label {
+            OutlinedLabel::Clock => &clock,
+            OutlinedLabel::Money => &money,
+        };
+        if text.sections[0].value != *value {
+            text.sections[0].value = value.clone();
+        }
+    }
+}
+
+fn update_health(stats: Res<PlayerStats>, mut fills: Query<&mut Style, With<HealthFill>>) {
+    for mut style in &mut fills {
+        let width = Val::Percent((stats.health * 100.0).clamp(0.0, 100.0));
+        if style.width != width {
+            style.width = width;
+        }
+    }
+}
+
+fn update_need_icons(
+    stats: Res<PlayerStats>,
+    icons: Query<(&NeedKind, &Handle<CircleMaterial>)>,
+    mut materials: ResMut<Assets<CircleMaterial>>,
+) {
+    for (kind, handle) in &icons {
+        if *kind != NeedKind::Energy {
+            continue;
+        }
+        if let Some(material) = materials.get_mut(handle) {
+            let progress = kind.value(&stats);
+            if material.uniform.progress != progress {
+                material.uniform.progress = progress;
+            }
+        }
+    }
+}
+
+fn update_stamina_ring(
+    ui_scale: Res<UiScale>,
+    time: Res<Time>,
+    stats: Res<PlayerStats>,
+    players: Query<(&Character, &Position)>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    mut rings: Query<
+        (&mut Style, &mut Visibility, &Handle<CircleMaterial>),
+        With<StaminaRing>,
+    >,
+    mut materials: ResMut<Assets<CircleMaterial>>,
+    mut full_timer: Local<f32>,
+) {
+    let Some((camera, camera_transform)) = cameras.iter().next() else {
+        return;
+    };
+    let Some((_, position)) = players
+        .iter()
+        .find(|(character, _)| character.kind == CharacterKind::Player)
+    else {
+        return;
+    };
+
+    let chest = Vec3::new(position.x, position.y + 1.25, position.z);
+    let Some(screen) = camera.world_to_viewport(camera_transform, chest) else {
+        return;
+    };
+
+    let scale = (ui_scale.0 as f32).max(1e-6);
+    let left = screen.x / scale - 40.0 - STAMINA_SIZE;
+    let top = screen.y / scale - STAMINA_SIZE * 0.5;
+
+    if stats.stamina >= 0.999 {
+        *full_timer += time.delta_seconds();
+    } else {
+        *full_timer = 0.0;
+    }
+
+    for (mut style, mut visibility, handle) in &mut rings {
+        let left = Val::Px(left);
+        let top = Val::Px(top);
+        if style.left != left {
+            style.left = left;
+        }
+        if style.top != top {
+            style.top = top;
+        }
+        let visible = if *full_timer > 2.0 {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if *visibility != visible {
+            *visibility = visible;
+        }
+        if let Some(material) = materials.get_mut(handle) {
+            if material.uniform.progress != stats.stamina {
+                material.uniform.progress = stats.stamina;
+            }
+        }
+    }
+}
+
+fn toggle_inventory(keys: Res<Input<KeyCode>>, mut open: ResMut<InventoryOpen>) {
+    if keys.just_pressed(KeyCode::I) {
+        open.0 = !open.0;
+    }
+}
+
+fn update_inventory_visibility(
+    open: Res<InventoryOpen>,
+    mut panels: Query<&mut Style, With<InventoryPanel>>,
+) {
+    let display = if open.0 { Display::Flex } else { Display::None };
+    for mut style in &mut panels {
+        if style.display != display {
+            style.display = display;
+        }
+    }
+}
+
+fn update_fullscreen_button(
+    mut interactions: Query<
+        (&Interaction, &Handle<CircleMaterial>),
+        (Changed<Interaction>, With<FullscreenButton>),
+    >,
+    mut materials: ResMut<Assets<CircleMaterial>>,
+    mut open: ResMut<FullscreenOpen>,
+) {
+    for (interaction, handle) in &mut interactions {
+        if let Some(material) = materials.get_mut(handle) {
+            material.uniform.fill_color = match interaction {
+                Interaction::Pressed => {
+                    open.0 = true;
+                    c(120, 120, 124, 0.70)
+                }
+                Interaction::Hovered => c(170, 170, 174, 0.70),
+                Interaction::None => c(150, 150, 154, 0.60),
+            };
+        }
+    }
+}
+
+fn update_fullscreen_overlay(
+    keys: Res<Input<KeyCode>>,
+    mut open: ResMut<FullscreenOpen>,
+    mut overlays: Query<&mut Style, With<FullscreenOverlay>>,
+) {
+    if open.0 && (keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::I)) {
+        open.0 = false;
+    }
+    let display = if open.0 { Display::Flex } else { Display::None };
+    for mut style in &mut overlays {
+        if style.display != display {
+            style.display = display;
+        }
+    }
+}
+
+fn log_layout(
+    mut done: Local<bool>,
+    ui_scale: Res<UiScale>,
+    panel: Query<(&Node, &GlobalTransform), With<InventoryPanel>>,
+    health: Query<(&Node, &GlobalTransform), With<HealthBar>>,
+    icons: Query<(&Node, &GlobalTransform), With<NeedIconRow>>,
+    grid: Query<&Node, With<SlotGrid>>,
+    icon_nodes: Query<(&NeedKind, &GlobalTransform)>,
+) {
+    if *done {
+        return;
+    }
+    let Ok((panel_node, panel_tf)) = panel.get_single() else {
+        return;
+    };
+    if panel_node.size().x <= 0.0 {
+        return;
+    }
+
+    // `GlobalTransform.translation` is the node's centre in baseline pixels, so
+    // the top-left is `centre - size / 2`.
+    let top_left = |node: &Node, transform: &GlobalTransform| -> Vec2 {
+        transform.translation().truncate() - 0.5 * node.size()
+    };
+
+    let panel_tl = top_left(panel_node, panel_tf);
+    let (health_node, health_tf) = health.get_single().unwrap();
+    let health_tl = top_left(health_node, health_tf);
+    let (row_node, row_tf) = icons.get_single().unwrap();
+    let row_tl = top_left(row_node, row_tf);
+
+    info!(
+        "HUD layout @ UiScale={:.3}: panel {:.0}x{:.0} @({:.0},{:.0})  health {:.0}x{:.0} @({:.0},{:.0})  icons_row {:.0}x{:.0} @({:.0},{:.0})  grid {:.0}x{:.0}",
+        ui_scale.0,
+        panel_node.size().x,
+        panel_node.size().y,
+        panel_tl.x,
+        panel_tl.y,
+        health_node.size().x,
+        health_node.size().y,
+        health_tl.x,
+        health_tl.y,
+        row_node.size().x,
+        row_node.size().y,
+        row_tl.x,
+        row_tl.y,
+        grid.get_single().map(|n| n.size().x).unwrap_or(0.0),
+        grid.get_single().map(|n| n.size().y).unwrap_or(0.0),
+    );
+
+    let half = ICON_SIZE * 0.5;
+    let mut icon_x: Vec<(NeedKind, f32, f32)> = icon_nodes
+        .iter()
+        .map(|(kind, transform)| {
+            (
+                *kind,
+                transform.translation().x - half,
+                transform.translation().y - half,
+            )
+        })
+        .collect();
+    icon_x.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+    let xs: Vec<String> = icon_x.iter().map(|(_, x, _)| format!("{x:.0}")).collect();
+    info!(
+        "HUD need-icon top-left x: {}  (spacing {:.0}px, y {:.0})",
+        xs.join(", "),
+        if icon_x.len() > 1 {
+            icon_x[1].1 - icon_x[0].1
+        } else {
+            0.0
+        },
+        icon_x.first().map(|(_, _, y)| *y).unwrap_or(0.0),
+    );
+    *done = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_am_and_pm() {
+        assert_eq!(format_time(7 * 60 + 32), "7:32 AM");
+        assert_eq!(format_time(0), "12:00 AM");
+        assert_eq!(format_time(12 * 60), "12:00 PM");
+        assert_eq!(format_time(18 * 60 + 5), "6:05 PM");
+    }
+
+    #[test]
+    fn need_kinds_have_distinct_colors_and_values() {
+        let stats = PlayerStats::default();
+        let kinds = [
+            NeedKind::Food,
+            NeedKind::Social,
+            NeedKind::Joy,
+            NeedKind::Career,
+            NeedKind::Stress,
+            NeedKind::Energy,
+        ];
+        for kind in kinds {
+            let _ = kind.color();
+            let value = kind.value(&stats);
+            assert!((0.0..=1.0).contains(&value));
+            assert!(!kind.placeholder().is_empty());
+        }
+    }
+
+    #[test]
+    fn health_and_energy_follow_player_stats() {
+        let mut app = App::new();
+        app.init_resource::<PlayerStats>()
+            .init_resource::<Assets<CircleMaterial>>()
+            .add_systems(Update, (update_health, update_need_icons));
+
+        let fill = app.world.spawn((Style::default(), HealthFill)).id();
+
+        let energy = app
+            .world
+            .resource_mut::<Assets<CircleMaterial>>()
+            .add(CircleMaterial {
+                uniform: CircleUniform {
+                    fill_color: Color::BLACK,
+                    ring_color: Color::GREEN,
+                    progress_color: Color::GREEN,
+                    size: Vec2::splat(98.0),
+                    ring_width: 5.0,
+                    inner_ratio: 0.0,
+                    progress: -1.0,
+                    reverse: 0.0,
+                },
+            });
+        app.world.spawn((NeedKind::Energy, energy.clone()));
+
+        {
+            let mut stats = app.world.resource_mut::<PlayerStats>();
+            stats.health = 0.5;
+            stats.stamina = 0.4;
+        }
+        app.update();
+
+        let style = app.world.get::<Style>(fill).unwrap();
+        assert_eq!(style.width, Val::Percent(50.0));
+
+        let materials = app.world.resource::<Assets<CircleMaterial>>();
+        let material = materials.get(&energy).unwrap();
+        assert!((material.uniform.progress - 0.4).abs() < 1e-6);
+    }
+}

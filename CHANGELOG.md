@@ -101,6 +101,18 @@ milestones in `ROADMAP.md`.
   plays the Idle clip (arms relax from the T-pose rest). Previously the preview
   recoloured material names (`Skin`, `Shirt`) that don't exist in the GLB — a
   silent no-op.
+- **Polished in-game HUD** (`presentation/ui/game_hud/`, `assets/shaders/hud_*.wgsl`):
+  clock, health bar, six need icons, inventory panel with a 5×3 slot grid and
+  money, and a world-anchored stamina ring, spawned on `Playing` and despawned on
+  exit. Bevy 0.12 has no built-in gradients, box shadows, or border radius, so
+  four small `UiMaterial` WGSL shaders supply them (panel gradient/radius/border,
+  circle/ring/conic, vertical gradient, soft shadow). Layout is baseline pixels
+  with `UiScale`, verified at 1080p/1440p/4K: panel 654×1032 at (1242, 24), health
+  340×36 at (32, 98), need icons at x 32/142/252/362/472/582, y 950, slot grid
+  580×340. `PlayerStats` mirrors health and the joy/career/stress/social needs
+  from the player's `Character`; stamina (sprint-driven) and money are
+  presentation-owned for now. Fonts and icon glyphs are placeholders until the
+  authored Roboto Slab / Inter / Bebas Neue and icon PNGs are supplied.
 
 ### Fixed
 

@@ -6,6 +6,7 @@ pub mod create_world;
 pub mod creator;
 pub mod design;
 pub mod dialogue;
+pub mod game_hud;
 pub mod hud;
 pub mod menu;
 pub mod worlds;
@@ -27,6 +28,7 @@ impl Plugin for UiPlugin {
             .init_resource::<worlds::WorldList>()
             .init_resource::<creator::CreationDraft>()
             .add_event::<menu::MenuActionRequested>()
+            .add_plugins(game_hud::GameHudPlugin)
             .add_systems(
                 Startup,
                 (
