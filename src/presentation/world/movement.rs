@@ -16,6 +16,7 @@ use bevy::window::CursorGrabMode;
 
 use crate::characters::character::{Character, CharacterKind};
 use crate::presentation::ui::dialogue::PlayerInput;
+use crate::presentation::ui::game_hud::PlayerStats;
 use crate::simulation::movement::{PlayerMoveIntent, Position};
 use crate::simulation::state::GamePhase;
 
@@ -190,11 +191,27 @@ pub fn player_movement_input(
     player_input: Res<PlayerInput>,
     keys: Res<Input<KeyCode>>,
     camera: Query<&FreeCamera>,
+    stats: Res<PlayerStats>,
     mut intents: EventWriter<PlayerMoveIntent>,
     mut facing: ResMut<PlayerFacing>,
     mut motion: ResMut<PlayerMotion>,
+    mut exhausted: Local<bool>,
 ) {
     if *phase.get() != GamePhase::Playing || player_input.active {
+        motion.moving = false;
+        motion.running = false;
+        return;
+    }
+
+    // Stamina exhaustion: the player stops moving until it recovers past a small
+    // threshold (hysteresis prevents stuttering at exactly zero).
+    if stats.stamina <= 0.001 {
+        *exhausted = true;
+    }
+    if stats.stamina >= 0.1 {
+        *exhausted = false;
+    }
+    if *exhausted {
         motion.moving = false;
         motion.running = false;
         return;

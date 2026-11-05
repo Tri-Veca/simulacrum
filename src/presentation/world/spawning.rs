@@ -24,7 +24,7 @@ use crate::simulation::state::PlayerCreation;
 pub const PLAYER_MODEL_PATH: &str = "characters/Basic_Human_with_items_anims_rsized.glb";
 
 /// How far (world units) to raise the player model so the shoes clear the ground.
-pub const PLAYER_Y_OFFSET: f32 = 0.08;
+pub const PLAYER_Y_OFFSET: f32 = 0.12;
 
 /// Marker component for a rendered bean character.
 #[derive(Component)]

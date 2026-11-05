@@ -123,8 +123,14 @@ milestones in `ROADMAP.md`.
   panel is 10% larger; the need icons use a thicker ring hugging a smaller
   circle (glyph size unchanged) with a tighter gap; and the health bar and
   clock text are smaller. The bundled font is a 95-glyph subset that lacks
-  `−` (U+2212), `▼` (U+25BC), and `·` (U+00B7), so every menu label now uses
-  ASCII equivalents (`-`, `v`) instead of rendering tofu boxes.
+  `-` (U+2212), `▼` (U+25BC), and `·` (U+00B7), so every menu label now uses
+  ASCII equivalents (`-`, `v`) instead of rendering tofu boxes. The need-icon
+  outer rings are 10% larger (glyphs unchanged and safely inside); the health
+  bar and clock are smaller again; stamina and energy are now distinct (energy is
+  the larger reserve, drains/refills slower, and the energy icon reads it while
+  the ring reads stamina); stamina regen is 30% slower; the player stops moving
+  when exhausted; the stamina ring only appears after stamina is first spent; and
+  the player is raised slightly so the shoes clear the floor.
 
 ### Fixed
 

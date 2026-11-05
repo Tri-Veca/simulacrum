@@ -36,19 +36,21 @@ const PANEL_SCALE: f32 = ICON_SCALE * 1.1;
 
 const LEFT: f32 = 32.0;
 const CLOCK_TOP: f32 = 24.0;
-const CLOCK_SIZE: f32 = 26.0;
+const CLOCK_SIZE: f32 = 22.0;
 
 const HEALTH_LEFT: f32 = 32.0;
 const HEALTH_TOP: f32 = 98.0;
-const HEALTH_W: f32 = 280.0;
-const HEALTH_H: f32 = 30.0;
+const HEALTH_W: f32 = 240.0;
+const HEALTH_H: f32 = 26.0;
 
-// The glyph keeps its size; a thicker ring hugs it more tightly, so the overall
-// circle ends up smaller than the old 30%-scaled one.
+// The glyph keeps its size; a thicker ring hugs it, and the outer ring is 10%
+// larger than the previous pass so the glyph sits safely inside.
 const ICON_GLYPH: f32 = 46.0 * ICON_SCALE;
 const ICON_RING: f32 = 5.5;
 const ICON_PADDING: f32 = 4.0;
-const ICON_SIZE: f32 = ICON_GLYPH + 2.0 * (ICON_RING + ICON_PADDING);
+const ICON_OUTER_SCALE: f32 = 1.1;
+const ICON_SIZE: f32 =
+    (ICON_GLYPH + 2.0 * (ICON_RING + ICON_PADDING)) * ICON_OUTER_SCALE;
 const ICON_GAP: f32 = 6.0;
 const ICON_BOTTOM: f32 = 32.0;
 
@@ -220,7 +222,7 @@ impl NeedKind {
             NeedKind::Joy => stats.joy,
             NeedKind::Career => stats.career,
             NeedKind::Stress => stats.stress,
-            NeedKind::Energy => stats.stamina,
+            NeedKind::Energy => stats.energy,
         }
     }
 }
@@ -889,13 +891,19 @@ fn sync_player_stats(
     }
 }
 
-/// Presentation-owned stamina: drains while sprinting, refills at rest.
+/// Presentation-owned stamina and energy.
+///
+/// Stamina is the fast, visible pool that sprinting drains; energy is the larger
+/// reserve behind it, so it drains and refills more slowly. Stamina regen is 30%
+/// slower than before.
 fn update_stamina(time: Res<Time>, motion: Res<PlayerMotion>, mut stats: ResMut<PlayerStats>) {
     let dt = time.delta_seconds();
     if motion.running {
         stats.stamina = (stats.stamina - dt * 0.15).clamp(0.0, 1.0);
+        stats.energy = (stats.energy - dt * 0.05).clamp(0.0, 1.0);
     } else {
-        stats.stamina = (stats.stamina + dt * 0.1).clamp(0.0, 1.0);
+        stats.stamina = (stats.stamina + dt * 0.07).clamp(0.0, 1.0);
+        stats.energy = (stats.energy + dt * 0.03).clamp(0.0, 1.0);
     }
 }
 
@@ -967,6 +975,7 @@ fn update_stamina_ring(
     >,
     mut materials: ResMut<Assets<CircleMaterial>>,
     mut full_timer: Local<f32>,
+    mut ever_drained: Local<bool>,
 ) {
     let Some((camera, camera_transform)) = cameras.iter().next() else {
         return;
@@ -987,6 +996,9 @@ fn update_stamina_ring(
     let left = screen.x / scale - 40.0 - STAMINA_SIZE;
     let top = screen.y / scale - STAMINA_SIZE * 0.5;
 
+    if stats.stamina < 0.999 {
+        *ever_drained = true;
+    }
     if stats.stamina >= 0.999 {
         *full_timer += time.delta_seconds();
     } else {
@@ -1002,10 +1014,12 @@ fn update_stamina_ring(
         if style.top != top {
             style.top = top;
         }
-        let visible = if *full_timer > 2.0 {
-            Visibility::Hidden
-        } else {
+        // Hidden until the player first spends stamina, then fades out two
+        // seconds after refilling — so it never appears on spawn.
+        let visible = if *ever_drained && *full_timer < 2.0 {
             Visibility::Inherited
+        } else {
+            Visibility::Hidden
         };
         if *visibility != visible {
             *visibility = visible;
@@ -1221,7 +1235,7 @@ mod tests {
         {
             let mut stats = app.world.resource_mut::<PlayerStats>();
             stats.health = 0.5;
-            stats.stamina = 0.4;
+            stats.energy = 0.4;
         }
         app.update();
 
