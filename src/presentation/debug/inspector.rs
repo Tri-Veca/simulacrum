@@ -7,6 +7,8 @@ use crate::infrastructure::llm::request::{BarkKind, DepthLevel, SpeakerKind};
 use crate::presentation::ui::dialogue::DevDialogueSettings;
 use crate::presentation::SelectedCharacter;
 
+use super::DevMode;
+
 /// Marker for the dev indicator text.
 #[derive(Component)]
 pub struct PlacementIndicatorText;
@@ -26,7 +28,7 @@ const KIND_ORDER: [Option<SpeakerKind>; 4] = [
     Some(SpeakerKind::Player),
 ];
 
-/// Creates the dev indicator in the top-right corner.
+/// Creates the (hidden) dev indicator in the top-centre, below the bean overlay.
 pub fn setup_placement_indicator(mut commands: Commands) {
     commands.spawn((
         TextBundle::from_section(
@@ -39,8 +41,9 @@ pub fn setup_placement_indicator(mut commands: Commands) {
         )
         .with_style(Style {
             position_type: PositionType::Absolute,
-            top: Val::Px(10.0),
-            right: Val::Px(10.0),
+            top: Val::Px(50.0),
+            left: Val::Px(400.0),
+            display: Display::None,
             ..default()
         }),
         PlacementIndicatorText,
@@ -87,12 +90,14 @@ fn next_cycle<T: Copy + PartialEq>(order: &[Option<T>], current: Option<T>) -> O
     order[(index + 1) % order.len()]
 }
 
-/// Renders the current placement / override names.
+/// Renders the current placement / override names (only in dev mode).
 pub fn render_placement_indicator(
     dev: Res<DevDialogueSettings>,
     overrides: Res<DialogueDevOverrides>,
-    mut text: Query<&mut Text, With<PlacementIndicatorText>>,
+    dev_mode: Res<DevMode>,
+    mut text: Query<(&mut Text, &mut Style), With<PlacementIndicatorText>>,
 ) {
+    let display = if dev_mode.0 { Display::Flex } else { Display::None };
     let depth = match overrides.depth {
         Some(depth) => depth.label(),
         None => "Auto",
@@ -110,7 +115,10 @@ pub fn render_placement_indicator(
         kind
     );
 
-    for mut text in &mut text {
+    for (mut text, mut style) in &mut text {
+        if style.display != display {
+            style.display = display;
+        }
         if text.sections[0].value != value {
             text.sections[0].value = value.clone();
         }

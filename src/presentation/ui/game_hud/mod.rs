@@ -19,6 +19,7 @@ use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, UiScale};
 
 use crate::characters::character::{Character, CharacterKind, HEALTH_MAX};
+use crate::presentation::debug::DevMode;
 use crate::presentation::world::movement::PlayerMotion;
 use crate::simulation::movement::Position;
 use crate::simulation::state::GamePhase;
@@ -27,6 +28,9 @@ use crate::simulation::time::GameTime;
 use materials::{CircleMaterial, CircleUniform, GradientMaterial, GradientUniform, PanelMaterial, PanelUniform, ShadowMaterial, ShadowUniform};
 
 // ---- Layout (baseline px) --------------------------------------------------
+
+/// The need icons and inventory panel were requested 30% smaller.
+const HUD_SCALE: f32 = 0.7;
 
 const LEFT: f32 = 32.0;
 const CLOCK_TOP: f32 = 24.0;
@@ -37,36 +41,40 @@ const HEALTH_TOP: f32 = 98.0;
 const HEALTH_W: f32 = 340.0;
 const HEALTH_H: f32 = 36.0;
 
-const ICON_SIZE: f32 = 98.0;
-const ICON_GAP: f32 = 12.0;
+const ICON_SIZE: f32 = 98.0 * HUD_SCALE;
+const ICON_GAP: f32 = 12.0 * HUD_SCALE;
 const ICON_BOTTOM: f32 = 32.0;
+const ICON_GLYPH: f32 = 46.0 * HUD_SCALE;
+const ICON_RING: f32 = 5.0 * HUD_SCALE;
 
 const PANEL_RIGHT: f32 = 24.0;
 const PANEL_TOP: f32 = 24.0;
-const PANEL_BOTTOM: f32 = 24.0;
-const PANEL_W: f32 = 654.0;
-const PANEL_RADIUS: f32 = 6.0;
-const PANEL_INSET: f32 = 37.0;
-const HEADER_TOP: f32 = 20.0;
-const HEADER_H: f32 = 52.0;
-const SLOT_TOP: f32 = 108.0;
-const SLOT_SIZE: f32 = 100.0;
-const SLOT_GAP: f32 = 20.0;
+const PANEL_W: f32 = 654.0 * HUD_SCALE;
+const PANEL_H: f32 = 1032.0 * HUD_SCALE;
+const PANEL_RADIUS: f32 = 6.0 * HUD_SCALE;
+const PANEL_INSET: f32 = 37.0 * HUD_SCALE;
+const HEADER_TOP: f32 = 20.0 * HUD_SCALE;
+const HEADER_H: f32 = 52.0 * HUD_SCALE;
+const SLOT_TOP: f32 = 108.0 * HUD_SCALE;
+const SLOT_SIZE: f32 = 100.0 * HUD_SCALE;
+const SLOT_GAP: f32 = 20.0 * HUD_SCALE;
 const SLOT_COLS: usize = 5;
 const SLOT_ROWS: usize = 3;
-const MONEY_RIGHT: f32 = 56.0;
-const MONEY_BOTTOM: f32 = 40.0;
-const MONEY_SIZE: f32 = 52.0;
+const MONEY_RIGHT: f32 = 56.0 * HUD_SCALE;
+const MONEY_BOTTOM: f32 = 40.0 * HUD_SCALE;
+const MONEY_SIZE: f32 = 52.0 * HUD_SCALE;
+const TITLE_SIZE: f32 = 30.0 * HUD_SCALE;
+const SLOT_NUMBER_SIZE: f32 = 15.0 * HUD_SCALE;
+const FULLSCREEN_SIZE: f32 = 52.0 * HUD_SCALE;
+const FULLSCREEN_GLYPH: f32 = 26.0 * HUD_SCALE;
 
 const STAMINA_SIZE: f32 = 64.0;
 const STAMINA_INNER: f32 = 0.45;
 
-/// Panel height in baseline px on a 16:9 window (`1080 - 24 - 24`).
-const PANEL_H: f32 = 1032.0;
 /// Shadow blur radius (baseline px).
-const SHADOW_SOFTNESS: f32 = 18.0;
+const SHADOW_SOFTNESS: f32 = 18.0 * HUD_SCALE;
 /// Shadow vertical offset.
-const SHADOW_OFFSET_Y: f32 = 14.0;
+const SHADOW_OFFSET_Y: f32 = 14.0 * HUD_SCALE;
 
 // ---- Design tokens ---------------------------------------------------------
 
@@ -126,7 +134,7 @@ pub struct InventoryOpen(pub bool);
 
 impl Default for InventoryOpen {
     fn default() -> Self {
-        Self(true)
+        Self(false)
     }
 }
 
@@ -147,6 +155,11 @@ struct HealthFill;
 struct NeedIconRow;
 #[derive(Component)]
 struct InventoryPanel;
+/// Shared by the panel and its shadow, so closing the panel hides both.
+#[derive(Component)]
+struct InventoryPart;
+#[derive(Component)]
+struct DevModeButton;
 #[derive(Component)]
 struct SlotGrid;
 #[derive(Component)]
@@ -184,14 +197,14 @@ impl NeedKind {
         }
     }
 
-    fn placeholder(self) -> &'static str {
+    fn icon_path(self) -> &'static str {
         match self {
-            NeedKind::Food => "F",
-            NeedKind::Social => "S",
-            NeedKind::Joy => "J",
-            NeedKind::Career => "C",
-            NeedKind::Stress => "X",
-            NeedKind::Energy => "E",
+            NeedKind::Food => "icons/white/restaurant-952_64.png",
+            NeedKind::Social => "icons/white/group-of-peoples-12877_64.png",
+            NeedKind::Joy => "icons/white/icons8-happy-50.png",
+            NeedKind::Career => "icons/white/icons8-briefcase-50.png",
+            NeedKind::Stress => "icons/white/water-975_64.png",
+            NeedKind::Energy => "icons/white/bolt-4131_64.png",
         }
     }
 
@@ -238,6 +251,7 @@ impl Plugin for GameHudPlugin {
                 update_inventory_visibility,
                 update_fullscreen_button,
                 update_fullscreen_overlay,
+                toggle_dev_mode,
                 log_layout,
             )
                 .run_if(in_state(GamePhase::Playing)),
@@ -309,6 +323,7 @@ fn spawn_outlined_text(
 
 fn spawn_hud(
     mut commands: Commands,
+    asset_server: Res<AssetServer>,
     mut panel_mats: ResMut<Assets<PanelMaterial>>,
     mut circle_mats: ResMut<Assets<CircleMaterial>>,
     mut gradient_mats: ResMut<Assets<GradientMaterial>>,
@@ -349,7 +364,7 @@ fn spawn_hud(
             fill_color: button_fill,
             ring_color: button_ring,
             progress_color: button_ring,
-            size: Vec2::splat(52.0),
+            size: Vec2::splat(FULLSCREEN_SIZE),
             ring_width: 1.0,
             inner_ratio: 0.0,
             progress: -1.0,
@@ -507,12 +522,13 @@ fn spawn_hud(
                             ring_color: dimmed,
                             progress_color: ring,
                             size: Vec2::splat(ICON_SIZE),
-                            ring_width: 5.0,
+                            ring_width: ICON_RING,
                             inner_ratio: 0.0,
                             progress,
                             reverse: 0.0,
                         },
                     });
+                    let texture = asset_server.load(kind.icon_path());
                     row.spawn((
                         MaterialNodeBundle::<CircleMaterial> {
                             style: Style {
@@ -530,32 +546,37 @@ fn spawn_hud(
                         kind,
                     ))
                     .with_children(|icon| {
-                        icon.spawn(TextBundle::from_section(
-                            kind.placeholder(),
-                            TextStyle {
-                                font_size: 30.0,
-                                color: Color::WHITE,
+                        icon.spawn(ImageBundle {
+                            image: UiImage::new(texture),
+                            style: Style {
+                                width: Val::Px(ICON_GLYPH),
+                                height: Val::Px(ICON_GLYPH),
                                 ..default()
                             },
-                        ));
+                            background_color: BackgroundColor(Color::WHITE),
+                            ..default()
+                        });
                     });
                 }
             });
 
-        // Panel shadow (behind the panel).
-        parent.spawn(MaterialNodeBundle::<ShadowMaterial> {
-            style: Style {
-                position_type: PositionType::Absolute,
-                right: Val::Px(PANEL_RIGHT - SHADOW_SOFTNESS),
-                top: Val::Px(PANEL_TOP - SHADOW_SOFTNESS + SHADOW_OFFSET_Y),
-                width: Val::Px(shadow_size.x),
-                height: Val::Px(shadow_size.y),
+        // Panel shadow (behind the panel; hidden with it).
+        parent.spawn((
+            MaterialNodeBundle::<ShadowMaterial> {
+                style: Style {
+                    position_type: PositionType::Absolute,
+                    right: Val::Px(PANEL_RIGHT - SHADOW_SOFTNESS),
+                    top: Val::Px(PANEL_TOP - SHADOW_SOFTNESS + SHADOW_OFFSET_Y),
+                    width: Val::Px(shadow_size.x),
+                    height: Val::Px(shadow_size.y),
+                    ..default()
+                },
+                material: shadow,
+                focus_policy: FocusPolicy::Pass,
                 ..default()
             },
-            material: shadow,
-            focus_policy: FocusPolicy::Pass,
-            ..default()
-        });
+            InventoryPart,
+        ));
 
         // Inventory panel.
         parent
@@ -565,8 +586,8 @@ fn spawn_hud(
                         position_type: PositionType::Absolute,
                         right: Val::Px(PANEL_RIGHT),
                         top: Val::Px(PANEL_TOP),
-                        bottom: Val::Px(PANEL_BOTTOM),
                         width: Val::Px(PANEL_W),
+                        height: Val::Px(PANEL_H),
                         ..default()
                     },
                     material: panel,
@@ -575,6 +596,7 @@ fn spawn_hud(
                     ..default()
                 },
                 InventoryPanel,
+                InventoryPart,
             ))
             .with_children(|panel| {
                 // Header: title + fullscreen button.
@@ -598,7 +620,7 @@ fn spawn_hud(
                         header.spawn(TextBundle::from_section(
                             "Inventory",
                             TextStyle {
-                                font_size: 30.0,
+                                font_size: TITLE_SIZE,
                                 color: c(INK.0, INK.1, INK.2, 1.0),
                                 ..default()
                             },
@@ -607,8 +629,8 @@ fn spawn_hud(
                             .spawn((
                                 MaterialNodeBundle::<CircleMaterial> {
                                     style: Style {
-                                        width: Val::Px(52.0),
-                                        height: Val::Px(52.0),
+                                        width: Val::Px(FULLSCREEN_SIZE),
+                                        height: Val::Px(FULLSCREEN_SIZE),
                                         display: Display::Flex,
                                         justify_content: JustifyContent::Center,
                                         align_items: AlignItems::Center,
@@ -622,14 +644,18 @@ fn spawn_hud(
                                 FullscreenButton,
                             ))
                             .with_children(|button| {
-                                button.spawn(TextBundle::from_section(
-                                    "[]",
-                                    TextStyle {
-                                        font_size: 20.0,
-                                        color: Color::WHITE,
+                                button.spawn(ImageBundle {
+                                    image: UiImage::new(
+                                        asset_server.load("icons/white/arrow-230_32.png"),
+                                    ),
+                                    style: Style {
+                                        width: Val::Px(FULLSCREEN_GLYPH),
+                                        height: Val::Px(FULLSCREEN_GLYPH),
                                         ..default()
                                     },
-                                ));
+                                    background_color: BackgroundColor(Color::WHITE),
+                                    ..default()
+                                });
                             });
                     });
 
@@ -685,7 +711,7 @@ fn spawn_hud(
                                         TextBundle::from_section(
                                             format!("{}", index + 1),
                                             TextStyle {
-                                                font_size: 15.0,
+                                                font_size: SLOT_NUMBER_SIZE,
                                                 color: c(
                                                     SLOT_NUMBER.0,
                                                     SLOT_NUMBER.1,
@@ -775,6 +801,38 @@ fn spawn_hud(
             },
             StaminaRing,
         ));
+
+        // Dev-mode toggle (bottom-right, clear of the panel and icon row).
+        parent
+            .spawn((
+                ButtonBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(24.0),
+                        bottom: Val::Px(24.0),
+                        width: Val::Px(90.0),
+                        height: Val::Px(32.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(30, 32, 36, 0.75)),
+                    border_color: BorderColor(c(255, 255, 255, 0.4)),
+                    ..default()
+                },
+                DevModeButton,
+            ))
+            .with_children(|button| {
+                button.spawn(TextBundle::from_section(
+                    "DEV",
+                    TextStyle {
+                        font_size: 16.0,
+                        color: Color::WHITE,
+                        ..default()
+                    },
+                ));
+            });
     });
 }
 
@@ -963,12 +1021,23 @@ fn toggle_inventory(keys: Res<Input<KeyCode>>, mut open: ResMut<InventoryOpen>) 
 
 fn update_inventory_visibility(
     open: Res<InventoryOpen>,
-    mut panels: Query<&mut Style, With<InventoryPanel>>,
+    mut parts: Query<&mut Style, With<InventoryPart>>,
 ) {
     let display = if open.0 { Display::Flex } else { Display::None };
-    for mut style in &mut panels {
+    for mut style in &mut parts {
         if style.display != display {
             style.display = display;
+        }
+    }
+}
+
+fn toggle_dev_mode(
+    mut interactions: Query<&Interaction, (Changed<Interaction>, With<DevModeButton>)>,
+    mut dev: ResMut<DevMode>,
+) {
+    for interaction in &mut interactions {
+        if *interaction == Interaction::Pressed {
+            dev.0 = !dev.0;
         }
     }
 }
@@ -1114,7 +1183,7 @@ mod tests {
             let _ = kind.color();
             let value = kind.value(&stats);
             assert!((0.0..=1.0).contains(&value));
-            assert!(!kind.placeholder().is_empty());
+            assert!(!kind.icon_path().is_empty());
         }
     }
 
@@ -1157,5 +1226,21 @@ mod tests {
         let materials = app.world.resource::<Assets<CircleMaterial>>();
         let material = materials.get(&energy).unwrap();
         assert!((material.uniform.progress - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn dev_button_toggles_dev_mode() {
+        let mut app = App::new();
+        app.init_resource::<DevMode>().add_systems(Update, toggle_dev_mode);
+
+        app.world
+            .spawn((Interaction::Pressed, DevModeButton));
+        app.update();
+        assert!(app.world.resource::<DevMode>().0);
+
+        app.world
+            .spawn((Interaction::Pressed, DevModeButton));
+        app.update();
+        assert!(!app.world.resource::<DevMode>().0);
     }
 }

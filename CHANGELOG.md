@@ -111,8 +111,14 @@ milestones in `ROADMAP.md`.
   340×36 at (32, 98), need icons at x 32/142/252/362/472/582, y 950, slot grid
   580×340. `PlayerStats` mirrors health and the joy/career/stress/social needs
   from the player's `Character`; stamina (sprint-driven) and money are
-  presentation-owned for now. Fonts and icon glyphs are placeholders until the
-  authored Roboto Slab / Inter / Bebas Neue and icon PNGs are supplied.
+  presentation-owned for now. Fonts remain placeholders until the authored
+  Roboto Slab / Inter / Bebas Neue are supplied. The six
+  need icons now use the supplied PNGs (white copies generated from the black
+  originals); the need icons and inventory panel are 30% smaller; the inventory
+  starts **closed** on world load and its shadow hides with it; and a **DEV**
+  button toggles a dev mode that reveals the bean/tick/voice overlay (plus the
+  selected bean's name/mood/goal/tier), the narrative event log, and the harness
+  indicator — repositioned top-centre and bottom-centre so they clear the HUD.
 
 ### Fixed
 
