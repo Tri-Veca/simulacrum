@@ -25,11 +25,13 @@ milestones in `ROADMAP.md`.
 - **Spawn T-pose, jittery animation, and phantom auto-run**
   (`presentation/world/spawning.rs`, `movement.rs`): the animation now starts on
   the idle clip the moment it is attached (instead of an arbitrary first clip
-  that could be a walk/run), and the locomotion state cache only records a state
-  after a player was actually driven — previously the cache was set on the frame
-  the `AnimationPlayer` was still deferred, so the model could get stuck playing
-  a random clip. Releasing the movement keys also cancels the exhaustion glide
-  immediately, so the player never keeps moving on their own.
+  that could be a walk/run), the model stays hidden until that clip is ready, and
+  the attach retries until the scene has fully spawned. The locomotion state
+  cache only records a state after a player was actually driven — previously the
+  cache was set on the frame the `AnimationPlayer` was still deferred, so the
+  model could get stuck playing a random clip. Releasing the movement keys also
+  cancels the exhaustion glide immediately, so the player never keeps moving on
+  their own.
 
 ### Changed
 

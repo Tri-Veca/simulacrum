@@ -579,6 +579,9 @@ pub fn attach_player_model(
                 parent.spawn((
                     SceneBundle {
                         scene: scene.clone(),
+                        // Hidden until the idle animation is attached, so the
+                        // T-pose rest pose is never visible on spawn.
+                        visibility: Visibility::Hidden,
                         ..default()
                     },
                     PlayerModelScene,
@@ -704,19 +707,14 @@ pub fn attach_player_animation(
         return;
     };
     for root in &scenes {
-        commands.entity(root).insert(PlayerAnimationAttached);
+        // The scene can spawn over several frames; only mark it attached once we
+        // actually found the animated node, otherwise retry next frame.
         let mut stack = vec![root];
+        let mut found = None;
         while let Some(entity) = stack.pop() {
             if let Ok(name) = names.get(entity) {
                 if clip.compatible_with(name) {
-                    // Start on the idle clip so the T-pose rest never shows.
-                    let mut player = AnimationPlayer::default();
-                    player.play(clip_handle.clone());
-                    player.set_repeat(RepeatAnimation::Forever);
-                    commands
-                        .entity(entity)
-                        .insert((player, PlayerModelAnimation));
-                    info!("player animation attached on scene node '{}'", name.as_str());
+                    found = Some((entity, name.as_str().to_string()));
                     break;
                 }
             }
@@ -724,6 +722,22 @@ pub fn attach_player_animation(
                 stack.extend(kids.iter().copied());
             }
         }
+        let Some((node, name)) = found else {
+            continue;
+        };
+
+        // Start on the idle clip so the T-pose rest never shows.
+        let mut player = AnimationPlayer::default();
+        player.play(clip_handle.clone());
+        player.set_repeat(RepeatAnimation::Forever);
+        commands
+            .entity(node)
+            .insert((player, PlayerModelAnimation));
+        // Reveal the model only once the idle clip is ready to play.
+        commands
+            .entity(root)
+            .insert((PlayerAnimationAttached, Visibility::Visible));
+        info!("player animation attached on scene node '{}'", name);
     }
 }
 
