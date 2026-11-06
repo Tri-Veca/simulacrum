@@ -29,6 +29,7 @@ impl Plugin for WorldPlugin {
                         spawning::apply_player_appearance,
                         spawning::attach_player_animation,
                         spawning::drive_player_animation,
+                        spawning::pause_player_animation,
                     )
                         .chain()
                         .run_if(in_state(GamePhase::Playing)),

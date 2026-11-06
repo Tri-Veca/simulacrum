@@ -18,6 +18,7 @@ use crate::presentation::preview::{configure_human_materials, pick_clip};
 use crate::presentation::world::movement::{FreeCamera, PlayerFacing, PlayerMotion};
 use crate::simulation::movement::Position;
 use crate::simulation::state::PlayerCreation;
+use crate::simulation::time::GameTime;
 
 /// The in-game player model: the T-pose export with retargeted animations and
 /// every style variant (hair, clothes, shoes) on one rig.
@@ -694,7 +695,19 @@ pub fn attach_player_animation(
     }
 }
 
-/// Plays idle / walk / run on the player model based on [`PlayerMotion`].
+/// Freezes the player's animation while the simulation is paused.
+pub fn pause_player_animation(
+    game_time: Res<GameTime>,
+    mut players: Query<&mut AnimationPlayer, With<PlayerModelAnimation>>,
+) {
+    for mut player in &mut players {
+        if game_time.paused {
+            player.pause();
+        } else {
+            player.resume();
+        }
+    }
+}
 ///
 /// `AnimationPlayer::play` is a no-op if the requested clip is already playing,
 /// so switching clips does not restart them every frame.

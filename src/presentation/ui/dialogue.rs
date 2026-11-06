@@ -362,9 +362,9 @@ pub struct PlayerInput {
     pub send_pending: bool,
 }
 
-/// Marker for the "Talk" button.
+/// Marker for the contextual "Talk" prompt shown next to the selected NPC.
 #[derive(Component)]
-pub struct TalkButton;
+pub struct TalkPrompt;
 
 /// Marker for the "Send" button.
 #[derive(Component)]
@@ -378,31 +378,50 @@ pub struct ChatInputText;
 #[derive(Component)]
 pub struct ChatUiPart;
 
-/// Creates the Talk button and the chat input row.
-pub fn setup_chat_ui(mut commands: Commands) {
+/// Creates the contextual talk prompt and the chat input row.
+pub fn setup_chat_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
+    // The talk prompt is world-anchored next to the selected NPC and hidden
+    // until a character is clicked.
     commands
         .spawn((
             ButtonBundle {
                 style: Style {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(10.0),
-                    top: Val::Px(224.0),
-                    width: Val::Px(90.0),
-                    height: Val::Px(34.0),
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Px(112.0),
+                    height: Val::Px(38.0),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.0),
+                    border: UiRect::all(Val::Px(1.0)),
+                    display: Display::None,
                     ..default()
                 },
-                background_color: BackgroundColor(Color::rgb(0.18, 0.32, 0.5)),
+                background_color: BackgroundColor(Color::rgba(0.10, 0.12, 0.16, 0.85)),
+                border_color: BorderColor(Color::rgba(1.0, 1.0, 1.0, 0.55)),
+                z_index: ZIndex::Global(40),
                 ..default()
             },
-            TalkButton,
+            TalkPrompt,
         ))
         .with_children(|parent| {
+            parent.spawn(ImageBundle {
+                image: UiImage::new(asset_server.load(
+                    "icons/kenney/keyboard_e.png",
+                )),
+                style: Style {
+                    width: Val::Px(26.0),
+                    height: Val::Px(26.0),
+                    ..default()
+                },
+                background_color: BackgroundColor(Color::WHITE),
+                ..default()
+            });
             parent.spawn(TextBundle::from_section(
                 "Talk",
                 TextStyle {
-                    font_size: 16.0,
+                    font_size: 18.0,
                     color: Color::WHITE,
                     ..default()
                 },
@@ -461,9 +480,9 @@ pub fn setup_chat_ui(mut commands: Commands) {
         });
 }
 
-/// Opens the chat input when the Talk button is pressed.
+/// Opens the chat input when the contextual Talk prompt is pressed.
 pub fn talk_button_interaction(
-    mut interactions: Query<&Interaction, (Changed<Interaction>, With<TalkButton>)>,
+    mut interactions: Query<&Interaction, (Changed<Interaction>, With<TalkPrompt>)>,
     selection: Res<SelectedCharacter>,
     mut input: ResMut<PlayerInput>,
 ) {
@@ -474,6 +493,60 @@ pub fn talk_button_interaction(
                 input.target = Some(id);
                 input.text.clear();
             }
+        }
+    }
+}
+
+/// Positions the talk prompt just below the selected NPC's nameplate.
+pub fn position_talk_prompt(
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    beans: Query<(&Character, &GlobalTransform), With<Bean>>,
+    selection: Res<SelectedCharacter>,
+    ui_scale: Res<UiScale>,
+    mut prompts: Query<&mut Style, With<TalkPrompt>>,
+) {
+    let scale = (ui_scale.0 as f32).max(1e-6);
+    let Ok((camera, camera_transform)) = cameras.get_single() else {
+        return;
+    };
+    let screen = selection.id.and_then(|id| {
+        beans
+            .iter()
+            .find(|(character, _)| character.id == id)
+            .and_then(|(_, transform)| {
+                let head = transform.translation() + Vec3::new(0.0, 1.6 / 2.0 + 0.15, 0.0);
+                camera.world_to_viewport(camera_transform, head)
+            })
+    });
+
+    for mut style in &mut prompts {
+        match screen {
+            Some(screen) => {
+                style.display = Display::Flex;
+                style.left = Val::Px(screen.x / scale - 56.0);
+                style.top = Val::Px(screen.y / scale + 10.0);
+            }
+            None => {
+                style.display = Display::None;
+            }
+        }
+    }
+}
+
+/// `E` opens the chat with the selected NPC (when not already typing).
+pub fn talk_key(
+    keys: Res<Input<KeyCode>>,
+    selection: Res<SelectedCharacter>,
+    mut input: ResMut<PlayerInput>,
+) {
+    if input.active {
+        return;
+    }
+    if keys.just_pressed(KeyCode::E) {
+        if let Some(id) = selection.id {
+            input.active = true;
+            input.target = Some(id);
+            input.text.clear();
         }
     }
 }
@@ -677,13 +750,30 @@ mod tests {
         app.init_resource::<PlayerInput>()
             .insert_resource(SelectedCharacter { id: Some(7) })
             .add_systems(Update, talk_button_interaction);
-        app.world.spawn((Interaction::Pressed, TalkButton));
+        app.world.spawn((Interaction::Pressed, TalkPrompt));
 
         app.update();
 
         let input = app.world.resource::<PlayerInput>();
         assert!(input.active);
         assert_eq!(input.target, Some(7));
+    }
+
+    #[test]
+    fn talk_key_opens_chat_for_the_selected_character() {
+        let mut app = App::new();
+        app.init_resource::<PlayerInput>()
+            .insert_resource(SelectedCharacter { id: Some(9) })
+            .init_resource::<Input<KeyCode>>()
+            .add_systems(Update, talk_key);
+        app.world
+            .resource_mut::<Input<KeyCode>>()
+            .press(KeyCode::E);
+        app.update();
+
+        let input = app.world.resource::<PlayerInput>();
+        assert!(input.active);
+        assert_eq!(input.target, Some(9));
     }
 
     #[test]

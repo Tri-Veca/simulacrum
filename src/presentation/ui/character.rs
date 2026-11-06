@@ -11,8 +11,10 @@ use std::collections::{HashMap, HashSet};
 use crate::characters::character::Character;
 use crate::narrative::interest::{Interest, InterestMap};
 use crate::narrative::storylet::Storylet;
+use crate::presentation::debug::DevMode;
 use crate::presentation::world::spawning::Bean;
-use crate::presentation::SelectedCharacter;
+use crate::presentation::{HoveredCharacter, SelectedCharacter};
+use crate::simulation::movement::Position;
 
 /// How close (in logical pixels) a click must land to a bean to select it.
 const CLICK_RADIUS: f32 = 48.0;
@@ -140,12 +142,115 @@ pub fn select_character_on_click(
     }
 }
 
-/// Positions nameplates over their beans and tints them by interest tier.
+/// Tracks which bean is under the cursor (hover highlight).
+pub fn update_hovered_character(
+    windows: Query<&Window>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    beans: Query<(&Character, &GlobalTransform), With<Bean>>,
+    mut hovered: ResMut<HoveredCharacter>,
+) {
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        if hovered.id.is_some() {
+            hovered.id = None;
+        }
+        return;
+    };
+    let Ok((camera, camera_transform)) = cameras.get_single() else {
+        return;
+    };
+
+    let mut best: Option<(f32, u32)> = None;
+    for (character, transform) in &beans {
+        if let Some(screen) = camera.world_to_viewport(camera_transform, transform.translation()) {
+            let distance = screen.distance(cursor);
+            if distance <= CLICK_RADIUS && best.map_or(true, |(d, _)| distance < d) {
+                best = Some((distance, character.id));
+            }
+        }
+    }
+    let new = best.map(|(_, id)| id);
+    if hovered.id != new {
+        hovered.id = new;
+    }
+}
+
+/// Marker for the ground ring that highlights the hovered/selected NPC.
+#[derive(Component)]
+pub struct SelectionRing;
+
+/// Creates the (hidden) ground highlight ring.
+pub fn setup_selection_ring(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mesh = meshes.add(
+        shape::Torus {
+            radius: 0.55,
+            ring_radius: 0.055,
+            subdivisions_segments: 48,
+            subdivisions_sides: 8,
+        }
+        .into(),
+    );
+    let material = materials.add(StandardMaterial {
+        base_color: Color::rgb(1.0, 0.82, 0.28),
+        emissive: Color::rgb(1.0, 0.62, 0.12),
+        ..default()
+    });
+    commands.spawn((
+        PbrBundle {
+            mesh,
+            material,
+            transform: Transform::from_rotation(Quat::from_rotation_x(
+                std::f32::consts::FRAC_PI_2,
+            )),
+            visibility: Visibility::Hidden,
+            ..default()
+        },
+        SelectionRing,
+    ));
+}
+
+/// Moves the highlight ring under the hovered bean (or the selected one).
+pub fn update_selection_ring(
+    hovered: Res<HoveredCharacter>,
+    selection: Res<SelectedCharacter>,
+    beans: Query<(&Character, &Position), With<Bean>>,
+    mut rings: Query<(&mut Transform, &mut Visibility), With<SelectionRing>>,
+) {
+    let target = hovered.id.or(selection.id);
+    let Some(id) = target else {
+        for (_, mut visibility) in &mut rings {
+            if *visibility != Visibility::Hidden {
+                *visibility = Visibility::Hidden;
+            }
+        }
+        return;
+    };
+    let Some((_, position)) = beans.iter().find(|(character, _)| character.id == id) else {
+        return;
+    };
+    for (mut transform, mut visibility) in &mut rings {
+        transform.translation = Vec3::new(position.x, 0.03, position.z);
+        if *visibility != Visibility::Inherited {
+            *visibility = Visibility::Inherited;
+        }
+    }
+}
+
+/// Positions nameplates over their beans, highlights hover/selection, and shows
+/// the interest tier only in dev mode.
 pub fn update_nameplates(
     cameras: Query<(&Camera, &GlobalTransform)>,
     beans: Query<(&Character, &GlobalTransform), With<Bean>>,
     interests: Res<InterestMap>,
     selection: Res<SelectedCharacter>,
+    hovered: Res<HoveredCharacter>,
+    dev: Res<DevMode>,
     ui_scale: Res<UiScale>,
     mut plates: Query<(&Nameplate, &Node, &mut Style, &mut Text)>,
 ) {
@@ -175,16 +280,31 @@ pub fn update_nameplates(
                 style.left = Val::Px(screen.x / scale - node.size().x * 0.5);
                 style.top = Val::Px(screen.y / scale - 6.0);
 
-                let tier = interests.tier(plate.character_id);
                 let selected = selection.id == Some(plate.character_id);
-
-                let value = if selected {
-                    format!("> {name} - {} <", tier.label())
+                let is_hovered = hovered.id == Some(plate.character_id);
+                // Interest tier is developer information: only show it in dev mode.
+                let tier = if dev.0 {
+                    format!(" - {}", interests.tier(plate.character_id).label())
                 } else {
-                    format!("{name} - {}", tier.label())
+                    String::new()
+                };
+                let value = if selected {
+                    format!("> {name}{tier} <")
+                } else {
+                    format!("{name}{tier}")
                 };
                 if text.sections[0].value != value {
                     text.sections[0].value = value;
+                }
+                let color = if selected {
+                    Color::rgb(1.0, 0.84, 0.32)
+                } else if is_hovered {
+                    Color::rgb(0.55, 0.95, 1.0)
+                } else {
+                    Color::rgba(1.0, 1.0, 1.0, 0.88)
+                };
+                if text.sections[0].style.color != color {
+                    text.sections[0].style.color = color;
                 }
             }
             None => {

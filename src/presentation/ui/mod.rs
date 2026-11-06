@@ -35,6 +35,7 @@ impl Plugin for UiPlugin {
                     design::load_ui_art,
                     hud::setup_debug_overlay,
                     character::setup_character_panel,
+                    character::setup_selection_ring,
                     dialogue::setup_dialogue_bar,
                     dialogue::setup_chat_ui,
                 ),
@@ -88,8 +89,10 @@ impl Plugin for UiPlugin {
                     hud::update_debug_overlay,
                     (
                         character::spawn_nameplates,
+                        character::update_hovered_character,
                         character::select_character_on_click,
                         character::update_nameplates,
+                        character::update_selection_ring,
                         character::render_character_panel,
                     )
                         .chain()
@@ -102,10 +105,12 @@ impl Plugin for UiPlugin {
                         .chain(),
                     (
                         dialogue::talk_button_interaction,
+                        dialogue::talk_key,
                         dialogue::send_button_interaction,
                         dialogue::chat_keyboard_input,
                         dialogue::dispatch_player_input,
                         dialogue::render_chat_input,
+                        dialogue::position_talk_prompt,
                         dialogue::dismiss_bark_on_click,
                     )
                         .chain(),

@@ -181,6 +181,8 @@ struct FullscreenButton;
 struct FullscreenOverlay;
 #[derive(Component)]
 struct PauseMenuOverlay;
+#[derive(Component)]
+struct ControlsPanel;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum PauseAction {
     Return,
@@ -271,7 +273,9 @@ impl Plugin for GameHudPlugin {
                 update_stamina_ring,
                 toggle_inventory,
                 update_inventory_visibility,
+                toggle_controls,
                 update_fullscreen_button,
+                update_dev_button,
                 update_fullscreen_overlay,
                 handle_escape,
                 update_pause_overlay,
@@ -413,6 +417,48 @@ fn spawn_outlined(
         });
 }
 
+fn controls_row(
+    parent: &mut ChildBuilder,
+    asset_server: &AssetServer,
+    keys: &[&str],
+    label: &str,
+) {
+    parent
+        .spawn(NodeBundle {
+            style: Style {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(6.0),
+                ..default()
+            },
+            ..default()
+        })
+        .with_children(|row| {
+            for key in keys {
+                row.spawn(ImageBundle {
+                    image: UiImage::new(asset_server.load(format!(
+                        "icons/kenney/{key}"
+                    ))),
+                    style: Style {
+                        width: Val::Px(28.0),
+                        height: Val::Px(28.0),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(Color::WHITE),
+                    ..default()
+                });
+            }
+            row.spawn(TextBundle::from_section(
+                label,
+                TextStyle {
+                    font_size: 18.0,
+                    color: Color::WHITE,
+                    ..default()
+                },
+            ));
+        });
+}
+
 fn spawn_hud(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -452,6 +498,20 @@ fn spawn_hud(
 
     let button_ring = c(255, 255, 255, 0.78);
     let fullscreen = circle_mats.add(CircleMaterial {
+        uniform: CircleUniform {
+            fill_top: c(198, 200, 206, 0.74),
+            fill_bottom: c(110, 112, 118, 0.74),
+            ring_color: button_ring,
+            progress_color: button_ring,
+            size: Vec2::splat(FULLSCREEN_SIZE),
+            ring_width: 1.5,
+            inner_ratio: 0.0,
+            progress: -1.0,
+            reverse: 0.0,
+        },
+    });
+
+    let dev_button = circle_mats.add(CircleMaterial {
         uniform: CircleUniform {
             fill_top: c(198, 200, 206, 0.74),
             fill_bottom: c(110, 112, 118, 0.74),
@@ -900,38 +960,83 @@ fn spawn_hud(
             StaminaRing,
         ));
 
-        // Dev-mode toggle (bottom-right, clear of the panel and icon row).
+        // Dev-mode toggle: circular like the fullscreen button, wrench glyph.
         parent
             .spawn((
-                ButtonBundle {
+                MaterialNodeBundle::<CircleMaterial> {
                     style: Style {
                         position_type: PositionType::Absolute,
                         right: Val::Px(24.0),
                         bottom: Val::Px(24.0),
-                        width: Val::Px(90.0),
-                        height: Val::Px(32.0),
-                        border: UiRect::all(Val::Px(1.0)),
+                        width: Val::Px(FULLSCREEN_SIZE),
+                        height: Val::Px(FULLSCREEN_SIZE),
+                        display: Display::Flex,
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
                     },
-                    background_color: BackgroundColor(c(30, 32, 36, 0.75)),
-                    border_color: BorderColor(c(255, 255, 255, 0.4)),
+                    material: dev_button,
+                    focus_policy: FocusPolicy::Block,
+                    z_index: ZIndex::Global(15),
                     ..default()
                 },
+                Interaction::default(),
                 DevModeButton,
             ))
             .with_children(|button| {
-                spawn_outlined(
-                    button,
-                    "DEV",
-                    16.0,
-                    Color::WHITE,
-                    c(0, 0, 0, 0.55),
-                    1.0,
-                    Some(c(0, 0, 0, 0.35)),
-                    Style::default(),
+                button.spawn(ImageBundle {
+                    image: UiImage::new(asset_server.load("icons/white/wrench-951_64.png")),
+                    style: Style {
+                        width: Val::Px(FULLSCREEN_GLYPH),
+                        height: Val::Px(FULLSCREEN_GLYPH),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(Color::WHITE),
+                    ..default()
+                });
+            });
+
+        // Controls / button-prompt panel (hidden; toggled with H).
+        parent
+            .spawn((
+                NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(32.0),
+                        top: Val::Px(150.0),
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        padding: UiRect::all(Val::Px(14.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(c(12, 14, 18, 0.82)),
+                    border_color: BorderColor(c(255, 255, 255, 0.35)),
+                    z_index: ZIndex::Global(30),
+                    focus_policy: FocusPolicy::Block,
+                    ..default()
+                },
+                ControlsPanel,
+            ))
+            .with_children(|panel| {
+                controls_row(
+                    panel,
+                    &asset_server,
+                    &[
+                        "keyboard_w.png",
+                        "keyboard_a.png",
+                        "keyboard_s.png",
+                        "keyboard_d.png",
+                    ],
+                    "Move",
                 );
+                controls_row(panel, &asset_server, &["keyboard_shift.png"], "Sprint");
+                controls_row(panel, &asset_server, &["mouse_right.png"], "Look");
+                controls_row(panel, &asset_server, &["keyboard_e.png"], "Talk");
+                controls_row(panel, &asset_server, &["keyboard_i.png"], "Inventory");
+                controls_row(panel, &asset_server, &["keyboard_escape.png"], "Pause");
+                controls_row(panel, &asset_server, &["keyboard_h.png"], "Controls");
             });
 
         // Pause menu (hidden; opened with Escape).
@@ -1056,7 +1161,16 @@ fn sync_player_stats(
 /// Stamina is the fast, visible pool that sprinting drains; energy is the larger
 /// reserve behind it, so it drains and refills more slowly. Stamina regen is 30%
 /// slower than before.
-fn update_stamina(time: Res<Time>, motion: Res<PlayerMotion>, mut stats: ResMut<PlayerStats>) {
+fn update_stamina(
+    game_time: Res<GameTime>,
+    time: Res<Time>,
+    motion: Res<PlayerMotion>,
+    mut stats: ResMut<PlayerStats>,
+) {
+    // Pausing freezes in-world time: no stamina/energy drain or regen.
+    if game_time.paused {
+        return;
+    }
     let dt = time.delta_seconds();
     if motion.running {
         stats.stamina = (stats.stamina - dt * 0.15).clamp(0.0, 1.0);
@@ -1125,6 +1239,7 @@ fn update_need_icons(
 
 fn update_stamina_ring(
     ui_scale: Res<UiScale>,
+    game_time: Res<GameTime>,
     time: Res<Time>,
     stats: Res<PlayerStats>,
     players: Query<(&Character, &Position)>,
@@ -1156,13 +1271,15 @@ fn update_stamina_ring(
     let left = screen.x / scale - 40.0 - STAMINA_SIZE;
     let top = screen.y / scale - STAMINA_SIZE * 0.5;
 
-    if stats.stamina < 0.999 {
-        *ever_drained = true;
-    }
-    if stats.stamina >= 0.999 {
-        *full_timer += time.delta_seconds();
-    } else {
-        *full_timer = 0.0;
+    if !game_time.paused {
+        if stats.stamina < 0.999 {
+            *ever_drained = true;
+        }
+        if stats.stamina >= 0.999 {
+            *full_timer += time.delta_seconds();
+        } else {
+            *full_timer = 0.0;
+        }
     }
 
     for (mut style, mut visibility, handle) in &mut rings {
@@ -1195,6 +1312,22 @@ fn update_stamina_ring(
 fn toggle_inventory(keys: Res<Input<KeyCode>>, mut open: ResMut<InventoryOpen>) {
     if keys.just_pressed(KeyCode::I) {
         open.0 = !open.0;
+    }
+}
+
+fn toggle_controls(
+    keys: Res<Input<KeyCode>>,
+    mut open: Local<bool>,
+    mut panels: Query<&mut Style, With<ControlsPanel>>,
+) {
+    if keys.just_pressed(KeyCode::H) {
+        *open = !*open;
+    }
+    let display = if *open { Display::Flex } else { Display::None };
+    for mut style in &mut panels {
+        if style.display != display {
+            style.display = display;
+        }
     }
 }
 
@@ -1236,6 +1369,26 @@ fn update_fullscreen_button(
                     open.0 = true;
                     (c(142, 144, 150, 0.82), c(78, 80, 86, 0.82))
                 }
+                Interaction::Hovered => (c(222, 224, 230, 0.82), c(138, 140, 146, 0.82)),
+                Interaction::None => (c(198, 200, 206, 0.74), c(110, 112, 118, 0.74)),
+            };
+            material.uniform.fill_top = top;
+            material.uniform.fill_bottom = bottom;
+        }
+    }
+}
+
+fn update_dev_button(
+    mut interactions: Query<
+        (&Interaction, &Handle<CircleMaterial>),
+        (Changed<Interaction>, With<DevModeButton>),
+    >,
+    mut materials: ResMut<Assets<CircleMaterial>>,
+) {
+    for (interaction, handle) in &mut interactions {
+        if let Some(material) = materials.get_mut(handle) {
+            let (top, bottom) = match interaction {
+                Interaction::Pressed => (c(142, 144, 150, 0.82), c(78, 80, 86, 0.82)),
                 Interaction::Hovered => (c(222, 224, 230, 0.82), c(138, 140, 146, 0.82)),
                 Interaction::None => (c(198, 200, 206, 0.74), c(110, 112, 118, 0.74)),
             };

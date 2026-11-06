@@ -137,7 +137,14 @@ milestones in `ROADMAP.md`.
   the need-icon rings are 15% bigger again; and the stamina ring is 50% smaller.
   `Esc` closes the inventory (or fullscreen) and otherwise opens a pause menu
   (dark overlay + slanted Return/Menu/Quit buttons) that pauses the clock and
-  stops movement.
+  stops movement. Pausing now freezes in-world time too (stamina/energy and the
+  player animation). The static Talk button is gone: a contextual **Talk**
+  prompt (with the `E` key cap) appears next to the selected NPC, and `E` opens
+  the chat. Interest tiers (Seed/Teaser/…) are no longer shown on nameplates —
+  they only appear in dev mode — and hovering/selecting an NPC highlights it
+  with a ground ring and a tinted nameplate. The DEV button is now a circular
+  wrench button matching the fullscreen button, and `H` toggles a controls panel
+  built from the Kenney input-prompt art (WASD, Shift, RMB, E, I, Esc, H).
 
 ### Fixed
 
