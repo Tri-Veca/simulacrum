@@ -34,26 +34,31 @@ pub struct Nameplate {
 #[derive(Component)]
 pub struct CharacterPanelText;
 
-/// Creates the selected-character panel on the left side.
+/// Creates the selected-character stats panel, centred and hidden by default.
 pub fn setup_character_panel(mut commands: Commands) {
-    commands.spawn((
-        TextBundle::from_section(
-            "",
-            TextStyle {
-                font_size: 14.0,
-                color: Color::WHITE,
-                ..default()
-            },
-        )
-        .with_style(Style {
-            position_type: PositionType::Absolute,
-            top: Val::Px(58.0),
-            left: Val::Px(10.0),
-            max_width: Val::Px(360.0),
+    let mut bundle = TextBundle::from_section(
+        "",
+        TextStyle {
+            font_size: 16.0,
+            color: Color::WHITE,
             ..default()
-        }),
-        CharacterPanelText,
-    ));
+        },
+    )
+    .with_style(Style {
+        position_type: PositionType::Absolute,
+        left: Val::Percent(50.0),
+        top: Val::Px(140.0),
+        margin: UiRect {
+            left: Val::Px(-260.0),
+            ..default()
+        },
+        width: Val::Px(520.0),
+        padding: UiRect::all(Val::Px(14.0)),
+        display: Display::None,
+        ..default()
+    });
+    bundle.background_color = BackgroundColor(Color::rgba(0.05, 0.06, 0.08, 0.85));
+    commands.spawn((bundle, CharacterPanelText));
 }
 
 /// Spawns one nameplate per character that does not have one yet.
@@ -314,23 +319,36 @@ pub fn update_nameplates(
     }
 }
 
-/// Renders the detailed narrative panel for the selected character.
+/// Renders the detailed narrative panel for the selected character (dev mode).
 pub fn render_character_panel(
     selection: Res<SelectedCharacter>,
+    dev: Res<DevMode>,
     characters: Query<(&Character, Option<&Storylet>)>,
     interests: Res<InterestMap>,
-    mut text: Query<&mut Text, With<CharacterPanelText>>,
+    mut text: Query<(&mut Text, &mut Style), With<CharacterPanelText>>,
 ) {
-    let value = match selection.id {
-        None => String::new(),
-        Some(id) => characters
-            .iter()
-            .find(|(character, _)| character.id == id)
-            .map(|(character, storylet)| describe(character, storylet, interests.get(id)))
-            .unwrap_or_else(|| "Character not found.".to_string()),
+    let value = if !dev.0 {
+        String::new()
+    } else {
+        match selection.id {
+            None => String::new(),
+            Some(id) => characters
+                .iter()
+                .find(|(character, _)| character.id == id)
+                .map(|(character, storylet)| describe(character, storylet, interests.get(id)))
+                .unwrap_or_else(|| "Character not found.".to_string()),
+        }
+    };
+    let display = if dev.0 && selection.id.is_some() {
+        Display::Flex
+    } else {
+        Display::None
     };
 
-    for mut text in &mut text {
+    for (mut text, mut style) in &mut text {
+        if style.display != display {
+            style.display = display;
+        }
         if text.sections[0].value != value {
             text.sections[0].value = value.clone();
         }

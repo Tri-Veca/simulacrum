@@ -144,7 +144,13 @@ milestones in `ROADMAP.md`.
   they only appear in dev mode — and hovering/selecting an NPC highlights it
   with a ground ring and a tinted nameplate. The DEV button is now a circular
   wrench button matching the fullscreen button, and `H` toggles a controls panel
-  built from the Kenney input-prompt art (WASD, Shift, RMB, E, I, Esc, H).
+  built from the Kenney input-prompt art (WASD, Shift, RMB, E, I, Esc, H). The
+  player now has momentum: it accelerates toward the input speed and glides to a
+  stop when input stops (sim-side `PlayerVelocity`, 10 u/s² accel, 5 u/s² decel),
+  with the locomotion animation driven by the actual velocity. The follow camera
+  now lags smoothly toward its target and looks slightly ahead of the player's
+  velocity (Skate-like). The selected-NPC stats panel is centred and only
+  appears in dev mode.
 
 ### Fixed
 
