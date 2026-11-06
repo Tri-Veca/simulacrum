@@ -22,7 +22,6 @@ impl Plugin for WorldPlugin {
                     movement::toggle_camera_mode,
                     movement::camera_controller.run_if(in_state(GamePhase::Playing)),
                     movement::player_movement_input.run_if(in_state(GamePhase::Playing)),
-                    movement::sync_player_motion.run_if(in_state(GamePhase::Playing)),
                     (
                         spawning::configure_player_model_materials,
                         spawning::attach_player_model,

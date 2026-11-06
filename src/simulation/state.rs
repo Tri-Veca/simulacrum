@@ -10,7 +10,7 @@ use crate::characters::generation::{
 use crate::characters::traits::{CharacterTraits, TRAITS_DATA_DIR};
 use crate::simulation::actions::CurrentAction;
 use crate::simulation::location::{LocationRegistry, LOCATION_DATA_DIR};
-use crate::simulation::movement::{PlayerVelocity, Position};
+use crate::simulation::movement::Position;
 use crate::simulation::region::{Region, RegionRegistry, REGION_DATA_DIR};
 
 /// Configuration for the initial character population.
@@ -212,10 +212,7 @@ pub fn spawn_population(
         } else {
             Position::new(0.0, 0.0, 12.0)
         };
-        let mut entity = commands.spawn((character, CurrentAction::default(), position));
-        if index == 0 {
-            entity.insert(PlayerVelocity::default());
-        }
+        commands.spawn((character, CurrentAction::default(), position));
     }
 }
 

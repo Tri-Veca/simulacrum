@@ -17,21 +17,16 @@ use bevy::window::CursorGrabMode;
 use crate::characters::character::{Character, CharacterKind};
 use crate::presentation::ui::dialogue::PlayerInput;
 use crate::presentation::ui::game_hud::PlayerStats;
-use crate::simulation::movement::{
-    PlayerMoveIntent, PlayerVelocity, Position, PLAYER_RUN_SPEED_UNITS_PER_SEC,
-    PLAYER_SPEED_UNITS_PER_SEC,
-};
+use crate::simulation::movement::{PlayerMoveIntent, Position};
 use crate::simulation::state::GamePhase;
 use crate::simulation::time::GameTime;
 
-/// How far behind the player the follow camera sits.
-const FOLLOW_DISTANCE: f32 = 8.0;
+/// How far behind the player the follow camera sits (Skate-like, close).
+const FOLLOW_DISTANCE: f32 = 3.5;
 /// Where the follow camera looks, above the player's feet.
-const FOLLOW_LOOK_HEIGHT: f32 = 1.2;
+const FOLLOW_LOOK_HEIGHT: f32 = 1.0;
 /// Camera follow smoothing rate (higher = snappier).
-const CAMERA_SMOOTH: f32 = 6.0;
-/// How far ahead of the player's velocity the camera looks (seconds).
-const CAMERA_LOOK_AHEAD: f32 = 0.12;
+const CAMERA_SMOOTH: f32 = 14.0;
 
 /// Which camera behaviour is active.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,7 +69,7 @@ impl Default for FreeCamera {
     fn default() -> Self {
         Self {
             yaw: 0.0,
-            pitch: -0.35,
+            pitch: -0.22,
             speed: 8.0,
             sensitivity: 0.003,
         }
@@ -100,7 +95,7 @@ pub fn camera_controller(
     mut mouse_motion: EventReader<MouseMotion>,
     keys: Res<Input<KeyCode>>,
     time: Res<Time>,
-    players: Query<(&Character, &Position, Option<&PlayerVelocity>)>,
+    players: Query<(&Character, &Position)>,
     mut windows: Query<&mut Window>,
     mut cameras: Query<(&mut Transform, &mut FreeCamera)>,
 ) {
@@ -169,27 +164,28 @@ pub fn camera_controller(
             }
         }
         CameraMode::Follow => {
-            let Some((_, position, velocity)) = players
+            let Some((_, position)) = players
                 .iter()
-                .find(|(character, _, _)| character.kind == CharacterKind::Player)
+                .find(|(character, _)| character.kind == CharacterKind::Player)
             else {
                 return;
             };
 
-            let look = velocity
-                .map(|velocity| velocity.0 * CAMERA_LOOK_AHEAD)
-                .unwrap_or(Vec2::ZERO);
             let rotation = Quat::from_euler(EulerRot::YXZ, camera.yaw, camera.pitch, 0.0);
             let forward = rotation * Vec3::NEG_Z;
-            let target = Vec3::new(
-                position.x + look.x,
-                position.y + FOLLOW_LOOK_HEIGHT,
-                position.z + look.y,
-            );
+            let target = Vec3::new(position.x, position.y + FOLLOW_LOOK_HEIGHT, position.z);
             let desired = target - forward * FOLLOW_DISTANCE;
-            let smooth = 1.0 - (-CAMERA_SMOOTH * time.delta_seconds()).exp();
+            // Smooth the follow position, but snap when the camera is far away
+            // (e.g. the first frame after the player spawns).
+            let distance = transform.translation.distance(desired);
+            let smooth = if distance > 20.0 {
+                1.0
+            } else {
+                1.0 - (-CAMERA_SMOOTH * time.delta_seconds()).exp()
+            };
             transform.translation = transform.translation.lerp(desired, smooth);
-            transform.rotation = transform.rotation.slerp(rotation, smooth);
+            // Mouse look is applied immediately so it never feels laggy.
+            transform.rotation = rotation;
         }
     }
 }
@@ -212,9 +208,12 @@ pub fn player_movement_input(
     game_time: Res<GameTime>,
     mut intents: EventWriter<PlayerMoveIntent>,
     mut facing: ResMut<PlayerFacing>,
+    mut motion: ResMut<PlayerMotion>,
     mut exhausted: Local<bool>,
 ) {
     if *phase.get() != GamePhase::Playing || player_input.active || game_time.paused {
+        motion.moving = false;
+        motion.running = false;
         return;
     }
 
@@ -227,6 +226,8 @@ pub fn player_movement_input(
         *exhausted = false;
     }
     if *exhausted {
+        motion.moving = false;
+        motion.running = false;
         return;
     }
 
@@ -250,42 +251,18 @@ pub fn player_movement_input(
     }
 
     if direction.length_squared() <= f32::EPSILON {
-        // No intent: the simulation decelerates the player to a stop.
+        motion.moving = false;
+        motion.running = false;
         return;
     }
 
     let run = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    motion.moving = true;
+    motion.running = run;
     facing.0 = direction.x.atan2(direction.y);
     intents.send(PlayerMoveIntent {
         dx: direction.x,
         dz: direction.y,
         run,
     });
-}
-
-/// Derives the animation state from the player's authoritative velocity, so the
-/// walk/run clip keeps playing while the player glides to a stop.
-pub fn sync_player_motion(
-    game_time: Res<GameTime>,
-    players: Query<(&Character, &PlayerVelocity)>,
-    mut motion: ResMut<PlayerMotion>,
-) {
-    if game_time.paused {
-        motion.moving = false;
-        motion.running = false;
-        return;
-    }
-    let speed = players
-        .iter()
-        .find(|(character, _)| character.kind == CharacterKind::Player)
-        .map(|(_, velocity)| velocity.0.length())
-        .unwrap_or(0.0);
-    let moving = speed > 0.15;
-    let running = speed > (PLAYER_SPEED_UNITS_PER_SEC + PLAYER_RUN_SPEED_UNITS_PER_SEC) * 0.5;
-    if motion.moving != moving {
-        motion.moving = moving;
-    }
-    if motion.running != running {
-        motion.running = running;
-    }
 }

@@ -24,12 +24,6 @@ pub const PLAYER_SPEED_UNITS_PER_SEC: f32 = 7.0;
 /// Player sprint speed in world units per second.
 pub const PLAYER_RUN_SPEED_UNITS_PER_SEC: f32 = 12.0;
 
-/// Player acceleration in world units per second squared.
-pub const PLAYER_ACCEL: f32 = 10.0;
-
-/// Player deceleration in world units per second squared (lower = longer glide).
-pub const PLAYER_DECEL: f32 = 5.0;
-
 /// Distance at which a walk is considered complete.
 pub const ARRIVE_EPSILON: f32 = 0.35;
 
@@ -76,13 +70,6 @@ pub struct WalkTarget {
     pub location_id: String,
 }
 
-/// The player's current planar velocity, in world units per second.
-///
-/// Momentum lives here so the player accelerates and glides to a stop instead of
-/// snapping between speeds.
-#[derive(Component, Debug, Clone, Copy, Default)]
-pub struct PlayerVelocity(pub Vec2);
-
 /// Requests the simulation walk `character_id` to the town location.
 ///
 /// This event is the only way to start a walk: it is sent by dialogue (or
@@ -124,22 +111,8 @@ pub fn apply_player_move_intent(
     mut intents: EventReader<PlayerMoveIntent>,
     game_time: Res<GameTime>,
     real_time: Res<Time>,
-    mut players: Query<(
-        Entity,
-        &Character,
-        &mut Position,
-        &mut PlayerVelocity,
-        Option<&WalkTarget>,
-    )>,
+    mut players: Query<(Entity, &Character, &mut Position, Option<&WalkTarget>)>,
 ) {
-    if game_time.paused {
-        return;
-    }
-    let dt = real_time.delta_seconds();
-    if dt <= 0.0 {
-        return;
-    }
-
     // Keep only the most recent intent for this frame.
     let mut direction = Vec2::ZERO;
     let mut run = false;
@@ -149,39 +122,29 @@ pub fn apply_player_move_intent(
         run = intent.run;
         requested = true;
     }
-
+    if !requested || game_time.paused {
+        return;
+    }
+    let length_sq = direction.length_squared();
+    if length_sq <= f32::EPSILON {
+        return;
+    }
+    let direction = direction / length_sq.sqrt();
     let speed = if run {
         PLAYER_RUN_SPEED_UNITS_PER_SEC
     } else {
         PLAYER_SPEED_UNITS_PER_SEC
     };
-    let desired = if requested && direction.length_squared() > f32::EPSILON {
-        direction.normalize() * speed
-    } else {
-        Vec2::ZERO
-    };
+    let step = speed * real_time.delta_seconds();
 
-    for (entity, character, mut position, mut velocity, walk_target) in &mut players {
+    for (entity, character, mut position, walk_target) in &mut players {
         if character.kind != CharacterKind::Player {
             continue;
         }
-        // Accelerate toward the desired velocity, or glide to a stop.
-        let rate = if desired.length_squared() > f32::EPSILON {
-            PLAYER_ACCEL
-        } else {
-            PLAYER_DECEL
-        };
-        let delta = desired - velocity.0;
-        velocity.0 += delta.clamp_length_max(rate * dt);
-        if velocity.0.length() < 0.05 {
-            velocity.0 = Vec2::ZERO;
-        }
-        if velocity.0.length_squared() > f32::EPSILON {
-            position.x += velocity.0.x * dt;
-            position.z += velocity.0.y * dt;
-            if walk_target.is_some() {
-                commands.entity(entity).remove::<WalkTarget>();
-            }
+        position.x += direction.x * step;
+        position.z += direction.y * step;
+        if walk_target.is_some() {
+            commands.entity(entity).remove::<WalkTarget>();
         }
     }
 }
@@ -353,11 +316,7 @@ mod tests {
         let npc = generate_npc(1, &mut rng, &rules, &traits);
         let player_entity = app
             .world
-            .spawn((
-                player,
-                Position::new(0.0, 0.0, 0.0),
-                PlayerVelocity::default(),
-            ))
+            .spawn((player, Position::new(0.0, 0.0, 0.0)))
             .id();
         let npc_entity = app
             .world
@@ -373,9 +332,8 @@ mod tests {
 
         let player_position = *app.world.get::<Position>(player_entity).unwrap();
         let npc_position = *app.world.get::<Position>(npc_entity).unwrap();
-        // Accelerates from rest, so it moves forward but below top speed.
-        assert!(player_position.x > 0.0);
-        assert!(player_position.x < PLAYER_SPEED_UNITS_PER_SEC * 0.5 + 1e-3);
+        // 0.5s at the base speed, along +x.
+        assert!((player_position.x - PLAYER_SPEED_UNITS_PER_SEC * 0.5).abs() < 1e-3);
         assert_eq!(player_position.z, 0.0);
         // The NPC is untouched by player input.
         assert_eq!(npc_position.x, 5.0);
@@ -391,56 +349,5 @@ mod tests {
         let paused_position = *app.world.get::<Position>(player_entity).unwrap();
         assert_eq!(paused_position.x, player_position.x);
         assert_eq!(paused_position.z, 0.0);
-    }
-
-    #[test]
-    fn player_glides_to_a_stop_after_input_stops() {
-        let rules = test_rules();
-        let traits = test_traits();
-        let mut rng = StdRng::seed_from_u64(12);
-
-        let mut app = App::new();
-        app.insert_resource(Time::<()>::default());
-        app.init_resource::<GameTime>();
-        app.add_event::<PlayerMoveIntent>();
-        app.add_systems(Update, apply_player_move_intent);
-
-        let player = generate_player(0, &mut rng, &rules, &traits);
-        let player_entity = app
-            .world
-            .spawn((
-                player,
-                Position::new(0.0, 0.0, 0.0),
-                PlayerVelocity::default(),
-            ))
-            .id();
-
-        // Accelerate for ~2s.
-        for _ in 0..120 {
-            app.world
-                .send_event(PlayerMoveIntent { dx: 1.0, dz: 0.0, run: false });
-            app.world
-                .resource_mut::<Time>()
-                .advance_by(Duration::from_secs_f32(1.0 / 60.0));
-            app.update();
-        }
-        let released = *app.world.get::<Position>(player_entity).unwrap();
-        let speed = app.world.get::<PlayerVelocity>(player_entity).unwrap().0.length();
-        assert!(speed > 5.0, "should be near walk speed, got {speed}");
-
-        // Release input: the player keeps gliding, then stops.
-        for _ in 0..180 {
-            app.world
-                .resource_mut::<Time>()
-                .advance_by(Duration::from_secs_f32(1.0 / 60.0));
-            app.update();
-        }
-        let stopped = *app.world.get::<Position>(player_entity).unwrap();
-        let speed = app.world.get::<PlayerVelocity>(player_entity).unwrap().0.length();
-        assert!(speed < 0.06, "velocity should decay to zero, got {speed}");
-        assert!(
-            stopped.x > released.x + 0.5,
-            "player should glide past the release point"
-        );
     }
 }

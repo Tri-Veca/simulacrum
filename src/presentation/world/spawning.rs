@@ -434,7 +434,14 @@ pub fn setup_greybox_town(
     // Free third-person camera, pulled back to frame the strip.
     commands.spawn((
         Camera3dBundle {
-            transform: Transform::from_xyz(0.0, 30.0, 80.0).looking_at(Vec3::new(0.0, 0.0, 30.0), Vec3::Y),
+            transform: Transform::from_xyz(0.0, 30.0, 80.0)
+                .looking_at(Vec3::new(0.0, 0.0, 30.0), Vec3::Y),
+            // Wide, low, close third-person view (Skate-like).
+            projection: PerspectiveProjection {
+                fov: 65.0_f32.to_radians(),
+                ..default()
+            }
+            .into(),
             ..default()
         },
         FreeCamera::default(),
