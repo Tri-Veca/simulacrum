@@ -132,6 +132,17 @@ pub(crate) fn test_catalog() -> CustomizationCatalog {
         .expect("test customization data should load")
 }
 
+/// Case-insensitive substring match without allocating.
+fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
 /// The whole-model scale for an appearance: the body-type scale with the
 /// height factor applied to Y.
 pub fn customization_scale(appearance: &Appearance, catalog: &CustomizationCatalog) -> Vec3 {
@@ -195,9 +206,8 @@ pub fn apply_customization_materials(
             continue;
         };
         for tint in &recipe.materials {
-            let needle = tint.material_match.to_ascii_lowercase();
             for (name, handle) in &gltf.named_materials {
-                if name.to_ascii_lowercase().contains(&needle) {
+                if contains_ignore_case(name, &tint.material_match) {
                     if let Some(material) = materials.get_mut(handle) {
                         material.base_color =
                             Color::rgb(tint.color[0], tint.color[1], tint.color[2]);
@@ -229,10 +239,9 @@ pub fn apply_mesh_visibility(
     let mut stack = vec![root];
     while let Some(entity) = stack.pop() {
         if let Ok(name) = names.get(entity) {
-            let lower = name.as_str().to_ascii_lowercase();
             let mut result: Option<bool> = None;
             for (needle, visible) in rules {
-                if lower.contains(&needle.to_ascii_lowercase()) {
+                if contains_ignore_case(name.as_str(), needle) {
                     result = Some(*visible);
                 }
             }

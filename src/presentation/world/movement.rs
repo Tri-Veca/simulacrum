@@ -26,7 +26,7 @@ const FOLLOW_DISTANCE: f32 = 3.5;
 /// Where the follow camera looks, above the player's feet.
 const FOLLOW_LOOK_HEIGHT: f32 = 1.0;
 /// How quickly the character turns to face its movement direction.
-const TURN_SMOOTH: f32 = 14.0;
+const TURN_SMOOTH: f32 = 24.0;
 /// How long the player eases to a stop when stamina runs out.
 const EXHAUST_STOP_TIME: f32 = 0.9;
 

@@ -16,6 +16,12 @@ milestones in `ROADMAP.md`.
 - **HUD keys are ignored while typing** (`presentation/ui/game_hud`): `I`, `H`,
   and `Esc` no longer open the inventory / controls / pause menu while the chat
   input is active.
+- **Movement/animation lag** (`presentation/world/`): the camera, player model,
+  and bean visuals now run explicitly after the simulation's movement (and the
+  controller after the camera), so they use the current frame's position/yaw
+  instead of a stale one. The per-frame appearance walk runs once, material/mesh
+  matching is allocation-free, and the locomotion clip is only re-picked when the
+  state changes. Turning is faster (`TURN_SMOOTH` 14 → 24).
 
 ### Changed
 
