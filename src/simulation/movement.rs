@@ -100,6 +100,8 @@ pub struct PlayerMoveIntent {
     pub dz: f32,
     /// Whether the player is sprinting.
     pub run: bool,
+    /// Speed multiplier in `0.0..=1.0`, used to ease the player to a stop.
+    pub scale: f32,
 }
 
 /// Applies the latest player movement intent to the player's authoritative
@@ -116,10 +118,12 @@ pub fn apply_player_move_intent(
     // Keep only the most recent intent for this frame.
     let mut direction = Vec2::ZERO;
     let mut run = false;
+    let mut scale = 1.0;
     let mut requested = false;
     for intent in intents.read() {
         direction = Vec2::new(intent.dx, intent.dz);
         run = intent.run;
+        scale = intent.scale.clamp(0.0, 1.0);
         requested = true;
     }
     if !requested || game_time.paused {
@@ -135,7 +139,7 @@ pub fn apply_player_move_intent(
     } else {
         PLAYER_SPEED_UNITS_PER_SEC
     };
-    let step = speed * real_time.delta_seconds();
+    let step = speed * scale * real_time.delta_seconds();
 
     for (entity, character, mut position, walk_target) in &mut players {
         if character.kind != CharacterKind::Player {
@@ -324,7 +328,7 @@ mod tests {
             .id();
 
         app.world
-            .send_event(PlayerMoveIntent { dx: 1.0, dz: 0.0, run: false });
+            .send_event(PlayerMoveIntent { dx: 1.0, dz: 0.0, run: false, scale: 1.0 });
         app.world
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(0.5));
@@ -341,7 +345,7 @@ mod tests {
         // Pausing the clock freezes the player even with a fresh intent.
         app.world.resource_mut::<GameTime>().pause();
         app.world
-            .send_event(PlayerMoveIntent { dx: 0.0, dz: 1.0, run: true });
+            .send_event(PlayerMoveIntent { dx: 0.0, dz: 1.0, run: true, scale: 1.0 });
         app.world
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(1.0));

@@ -22,6 +22,10 @@ milestones in `ROADMAP.md`.
 - **Darker, more translucent HUD** (`presentation/ui/game_hud`): the inventory
   panel, DEV/fullscreen buttons, and need icons now use a dark translucent
   treatment matching the controls panel, and the need-icon rings are 1px thicker.
+- **Smooth stop when stamina runs out** (`presentation/world/movement.rs`,
+  `simulation/movement.rs`): the move intent carries a 0–1 speed scale, and the
+  controller eases the player to a stop over ~0.4 s when stamina is exhausted
+  instead of snapping to a halt.
 
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
