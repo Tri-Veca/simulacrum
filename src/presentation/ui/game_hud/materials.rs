@@ -53,7 +53,8 @@ pub struct CircleMaterial {
 
 #[derive(ShaderType, Debug, Clone)]
 pub struct CircleUniform {
-    pub fill_color: Color,
+    pub fill_top: Color,
+    pub fill_bottom: Color,
     pub ring_color: Color,
     pub progress_color: Color,
     pub size: Vec2,

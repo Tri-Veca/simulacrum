@@ -6,7 +6,8 @@
 #import bevy_ui::ui_vertex_output::UiVertexOutput
 
 struct CircleUniform {
-    fill_color: vec4<f32>,
+    fill_top: vec4<f32>,
+    fill_bottom: vec4<f32>,
     ring_color: vec4<f32>,
     progress_color: vec4<f32>,
     size: vec2<f32>,
@@ -46,8 +47,8 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         // Transparent hole (stamina ring).
         return vec4<f32>(0.0);
     } else if (r < ring_inner) {
-        // Centre disc (need icons / button).
-        col = circle.fill_color;
+        // Centre disc (need icons / button) with a subtle vertical gradient.
+        col = mix(circle.fill_top, circle.fill_bottom, in.uv.y);
     } else {
         // Ring band.
         if (circle.progress >= 0.0) {

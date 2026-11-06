@@ -19,6 +19,7 @@ use crate::presentation::ui::dialogue::PlayerInput;
 use crate::presentation::ui::game_hud::PlayerStats;
 use crate::simulation::movement::{PlayerMoveIntent, Position};
 use crate::simulation::state::GamePhase;
+use crate::simulation::time::GameTime;
 
 /// How far behind the player the follow camera sits.
 const FOLLOW_DISTANCE: f32 = 8.0;
@@ -192,12 +193,13 @@ pub fn player_movement_input(
     keys: Res<Input<KeyCode>>,
     camera: Query<&FreeCamera>,
     stats: Res<PlayerStats>,
+    game_time: Res<GameTime>,
     mut intents: EventWriter<PlayerMoveIntent>,
     mut facing: ResMut<PlayerFacing>,
     mut motion: ResMut<PlayerMotion>,
     mut exhausted: Local<bool>,
 ) {
-    if *phase.get() != GamePhase::Playing || player_input.active {
+    if *phase.get() != GamePhase::Playing || player_input.active || game_time.paused {
         motion.moving = false;
         motion.running = false;
         return;

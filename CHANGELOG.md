@@ -130,7 +130,14 @@ milestones in `ROADMAP.md`.
   the larger reserve, drains/refills slower, and the energy icon reads it while
   the ring reads stamina); stamina regen is 30% slower; the player stops moving
   when exhausted; the stamina ring only appears after stamina is first spent; and
-  the player is raised slightly so the shoes clear the floor.
+  the player is raised slightly so the shoes clear the floor. Further polish:
+  the money-style outline/shadow now applies to the title, slot numbers, DEV
+  label, and fullscreen overlay; the panel gradient is 15% darker and 15% more
+  transparent; the fullscreen button has a vertical gradient and a larger glyph;
+  the need-icon rings are 15% bigger again; and the stamina ring is 50% smaller.
+  `Esc` closes the inventory (or fullscreen) and otherwise opens a pause menu
+  (dark overlay + slanted Return/Menu/Quit buttons) that pauses the clock and
+  stops movement.
 
 ### Fixed
 

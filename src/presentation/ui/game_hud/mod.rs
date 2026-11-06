@@ -15,11 +15,13 @@
 
 mod materials;
 
+use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, UiScale};
 
 use crate::characters::character::{Character, CharacterKind, HEALTH_MAX};
 use crate::presentation::debug::DevMode;
+use crate::presentation::ui::design::{self, ButtonSize, UiArt};
 use crate::presentation::world::movement::PlayerMotion;
 use crate::simulation::movement::Position;
 use crate::simulation::state::GamePhase;
@@ -48,7 +50,7 @@ const HEALTH_H: f32 = 26.0;
 const ICON_GLYPH: f32 = 46.0 * ICON_SCALE;
 const ICON_RING: f32 = 5.5;
 const ICON_PADDING: f32 = 4.0;
-const ICON_OUTER_SCALE: f32 = 1.1;
+const ICON_OUTER_SCALE: f32 = 1.1 * 1.15;
 const ICON_SIZE: f32 =
     (ICON_GLYPH + 2.0 * (ICON_RING + ICON_PADDING)) * ICON_OUTER_SCALE;
 const ICON_GAP: f32 = 6.0;
@@ -73,9 +75,9 @@ const MONEY_SIZE: f32 = 52.0 * PANEL_SCALE;
 const TITLE_SIZE: f32 = 30.0 * PANEL_SCALE;
 const SLOT_NUMBER_SIZE: f32 = 15.0 * PANEL_SCALE;
 const FULLSCREEN_SIZE: f32 = 52.0 * PANEL_SCALE;
-const FULLSCREEN_GLYPH: f32 = 26.0 * PANEL_SCALE;
+const FULLSCREEN_GLYPH: f32 = 34.0 * PANEL_SCALE;
 
-const STAMINA_SIZE: f32 = 64.0;
+const STAMINA_SIZE: f32 = 32.0;
 const STAMINA_INNER: f32 = 0.45;
 
 /// Shadow blur radius (baseline px).
@@ -148,6 +150,10 @@ impl Default for InventoryOpen {
 #[derive(Resource, Debug, Default)]
 pub struct FullscreenOpen(pub bool);
 
+/// Whether the pause menu is open. Opening it pauses the simulation clock.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct PauseMenu(pub bool);
+
 // ---- Markers ---------------------------------------------------------------
 
 #[derive(Component)]
@@ -173,6 +179,14 @@ struct SlotGrid;
 struct FullscreenButton;
 #[derive(Component)]
 struct FullscreenOverlay;
+#[derive(Component)]
+struct PauseMenuOverlay;
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum PauseAction {
+    Return,
+    Menu,
+    Quit,
+}
 #[derive(Component)]
 struct StaminaRing;
 
@@ -243,6 +257,7 @@ impl Plugin for GameHudPlugin {
         .init_resource::<PlayerStats>()
         .init_resource::<InventoryOpen>()
         .init_resource::<FullscreenOpen>()
+        .init_resource::<PauseMenu>()
         .add_systems(OnEnter(GamePhase::Playing), spawn_hud)
         .add_systems(OnExit(GamePhase::Playing), despawn_hud)
         .add_systems(
@@ -258,6 +273,9 @@ impl Plugin for GameHudPlugin {
                 update_inventory_visibility,
                 update_fullscreen_button,
                 update_fullscreen_overlay,
+                handle_escape,
+                update_pause_overlay,
+                handle_pause_buttons,
                 toggle_dev_mode,
                 log_layout,
             )
@@ -328,9 +346,77 @@ fn spawn_outlined_text(
     parent.spawn(text(0.0, 0.0, fill));
 }
 
+/// Spawns static text with an 8-copy outline (and optional shadow) inside a
+/// container, so it can sit in flex/grid layouts (title, slots, buttons).
+#[allow(clippy::too_many_arguments)]
+fn spawn_outlined(
+    parent: &mut ChildBuilder,
+    text: &str,
+    font_size: f32,
+    fill: Color,
+    outline: Color,
+    radius: f32,
+    shadow: Option<Color>,
+    container_style: Style,
+) {
+    parent
+        .spawn(NodeBundle {
+            style: container_style,
+            ..default()
+        })
+        .with_children(|container| {
+            if let Some(shadow) = shadow {
+                container.spawn(
+                    TextBundle::from_section(
+                        text,
+                        TextStyle {
+                            font_size,
+                            color: shadow,
+                            ..default()
+                        },
+                    )
+                    .with_style(Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(1.5),
+                        ..default()
+                    }),
+                );
+            }
+            for i in 0..8 {
+                let angle = i as f32 / 8.0 * std::f32::consts::TAU;
+                container.spawn(
+                    TextBundle::from_section(
+                        text,
+                        TextStyle {
+                            font_size,
+                            color: outline,
+                            ..default()
+                        },
+                    )
+                    .with_style(Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(angle.cos() * radius),
+                        top: Val::Px(angle.sin() * radius),
+                        ..default()
+                    }),
+                );
+            }
+            container.spawn(TextBundle::from_section(
+                text,
+                TextStyle {
+                    font_size,
+                    color: fill,
+                    ..default()
+                },
+            ));
+        });
+}
+
 fn spawn_hud(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    art: Res<UiArt>,
     mut panel_mats: ResMut<Assets<PanelMaterial>>,
     mut circle_mats: ResMut<Assets<CircleMaterial>>,
     mut gradient_mats: ResMut<Assets<GradientMaterial>>,
@@ -350,9 +436,9 @@ fn spawn_hud(
             size: Vec2::new(PANEL_W, PANEL_H),
             radius: PANEL_RADIUS,
             border_width: 1.0,
-            top_color: c(225, 227, 230, 0.92),
-            mid_color: c(206, 209, 213, 0.88),
-            bottom_color: c(176, 180, 185, 0.84),
+            top_color: c(191, 193, 196, 0.78),
+            mid_color: c(175, 178, 181, 0.75),
+            bottom_color: c(150, 153, 157, 0.71),
             border_color: c(255, 255, 255, 0.90),
         },
     });
@@ -364,15 +450,15 @@ fn spawn_hud(
         },
     });
 
-    let button_fill = c(150, 150, 154, 0.60);
-    let button_ring = c(255, 255, 255, 0.75);
+    let button_ring = c(255, 255, 255, 0.78);
     let fullscreen = circle_mats.add(CircleMaterial {
         uniform: CircleUniform {
-            fill_color: button_fill,
+            fill_top: c(198, 200, 206, 0.74),
+            fill_bottom: c(110, 112, 118, 0.74),
             ring_color: button_ring,
             progress_color: button_ring,
             size: Vec2::splat(FULLSCREEN_SIZE),
-            ring_width: 1.0,
+            ring_width: 1.5,
             inner_ratio: 0.0,
             progress: -1.0,
             reverse: 0.0,
@@ -381,7 +467,8 @@ fn spawn_hud(
 
     let stamina = circle_mats.add(CircleMaterial {
         uniform: CircleUniform {
-            fill_color: c(0, 0, 0, 0.0),
+            fill_top: c(0, 0, 0, 0.0),
+            fill_bottom: c(0, 0, 0, 0.0),
             ring_color: c(69, 75, 69, 1.0),
             progress_color: c(139, 226, 106, 1.0),
             size: Vec2::splat(STAMINA_SIZE),
@@ -525,7 +612,8 @@ fn spawn_hud(
                     };
                     let material = circle_mats.add(CircleMaterial {
                         uniform: CircleUniform {
-                            fill_color: c(62, 62, 66, 0.62),
+                            fill_top: c(76, 78, 84, 0.66),
+                            fill_bottom: c(38, 40, 45, 0.66),
                             ring_color: dimmed,
                             progress_color: ring,
                             size: Vec2::splat(ICON_SIZE),
@@ -624,14 +712,16 @@ fn spawn_hud(
                         ..default()
                     })
                     .with_children(|header| {
-                        header.spawn(TextBundle::from_section(
+                        spawn_outlined(
+                            header,
                             "Inventory",
-                            TextStyle {
-                                font_size: TITLE_SIZE,
-                                color: c(INK.0, INK.1, INK.2, 1.0),
-                                ..default()
-                            },
-                        ));
+                            TITLE_SIZE,
+                            c(INK.0, INK.1, INK.2, 1.0),
+                            c(10, 12, 14, 0.45),
+                            0.9,
+                            Some(c(255, 255, 255, 0.35)),
+                            Style::default(),
+                        );
                         header
                             .spawn((
                                 MaterialNodeBundle::<CircleMaterial> {
@@ -714,26 +804,25 @@ fn spawn_hud(
                             })
                             .with_children(|slot| {
                                 if index < SLOT_COLS {
-                                    slot.spawn(
-                                        TextBundle::from_section(
-                                            format!("{}", index + 1),
-                                            TextStyle {
-                                                font_size: SLOT_NUMBER_SIZE,
-                                                color: c(
-                                                    SLOT_NUMBER.0,
-                                                    SLOT_NUMBER.1,
-                                                    SLOT_NUMBER.2,
-                                                    1.0,
-                                                ),
-                                                ..default()
-                                            },
-                                        )
-                                        .with_style(Style {
+                                    spawn_outlined(
+                                        slot,
+                                        &format!("{}", index + 1),
+                                        SLOT_NUMBER_SIZE,
+                                        c(
+                                            SLOT_NUMBER.0,
+                                            SLOT_NUMBER.1,
+                                            SLOT_NUMBER.2,
+                                            1.0,
+                                        ),
+                                        c(255, 255, 255, 0.75),
+                                        0.7,
+                                        Some(c(0, 0, 0, 0.22)),
+                                        Style {
                                             position_type: PositionType::Absolute,
                                             left: Val::Px(7.0),
                                             top: Val::Px(5.0),
                                             ..default()
-                                        }),
+                                        },
                                     );
                                 }
                             });
@@ -779,14 +868,16 @@ fn spawn_hud(
                 FullscreenOverlay,
             ))
             .with_children(|overlay| {
-                overlay.spawn(TextBundle::from_section(
+                spawn_outlined(
+                    overlay,
                     "Fullscreen  -  Inventory   Logs   Stats",
-                    TextStyle {
-                        font_size: 34.0,
-                        color: Color::WHITE,
-                        ..default()
-                    },
-                ));
+                    34.0,
+                    Color::WHITE,
+                    c(0, 0, 0, 0.6),
+                    1.5,
+                    Some(c(0, 0, 0, 0.4)),
+                    Style::default(),
+                );
             });
 
         // Stamina ring (world-anchored; positioned each frame).
@@ -831,14 +922,83 @@ fn spawn_hud(
                 DevModeButton,
             ))
             .with_children(|button| {
-                button.spawn(TextBundle::from_section(
+                spawn_outlined(
+                    button,
                     "DEV",
-                    TextStyle {
-                        font_size: 16.0,
-                        color: Color::WHITE,
+                    16.0,
+                    Color::WHITE,
+                    c(0, 0, 0, 0.55),
+                    1.0,
+                    Some(c(0, 0, 0, 0.35)),
+                    Style::default(),
+                );
+            });
+
+        // Pause menu (hidden; opened with Escape).
+        parent
+            .spawn((
+                NodeBundle {
+                    style: Style {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(24.0),
                         ..default()
                     },
-                ));
+                    background_color: BackgroundColor(c(8, 10, 14, 0.78)),
+                    z_index: ZIndex::Global(200),
+                    focus_policy: FocusPolicy::Block,
+                    ..default()
+                },
+                PauseMenuOverlay,
+            ))
+            .with_children(|overlay| {
+                spawn_outlined(
+                    overlay,
+                    "PAUSED",
+                    48.0,
+                    Color::WHITE,
+                    c(0, 0, 0, 0.6),
+                    1.8,
+                    Some(c(0, 0, 0, 0.4)),
+                    Style {
+                        margin: UiRect {
+                            bottom: Val::Px(28.0),
+                            ..default()
+                        },
+                        ..default()
+                    },
+                );
+                design::button(
+                    overlay,
+                    &art,
+                    "Return",
+                    ButtonSize::Large,
+                    Style::default(),
+                    PauseAction::Return,
+                );
+                design::button(
+                    overlay,
+                    &art,
+                    "Menu",
+                    ButtonSize::Large,
+                    Style::default(),
+                    PauseAction::Menu,
+                );
+                design::button(
+                    overlay,
+                    &art,
+                    "Quit",
+                    ButtonSize::Large,
+                    Style::default(),
+                    PauseAction::Quit,
+                );
             });
     });
 }
@@ -1071,30 +1231,94 @@ fn update_fullscreen_button(
 ) {
     for (interaction, handle) in &mut interactions {
         if let Some(material) = materials.get_mut(handle) {
-            material.uniform.fill_color = match interaction {
+            let (top, bottom) = match interaction {
                 Interaction::Pressed => {
                     open.0 = true;
-                    c(120, 120, 124, 0.70)
+                    (c(142, 144, 150, 0.82), c(78, 80, 86, 0.82))
                 }
-                Interaction::Hovered => c(170, 170, 174, 0.70),
-                Interaction::None => c(150, 150, 154, 0.60),
+                Interaction::Hovered => (c(222, 224, 230, 0.82), c(138, 140, 146, 0.82)),
+                Interaction::None => (c(198, 200, 206, 0.74), c(110, 112, 118, 0.74)),
             };
+            material.uniform.fill_top = top;
+            material.uniform.fill_bottom = bottom;
         }
     }
 }
 
 fn update_fullscreen_overlay(
-    keys: Res<Input<KeyCode>>,
-    mut open: ResMut<FullscreenOpen>,
+    open: Res<FullscreenOpen>,
     mut overlays: Query<&mut Style, With<FullscreenOverlay>>,
 ) {
-    if open.0 && (keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::I)) {
-        open.0 = false;
-    }
     let display = if open.0 { Display::Flex } else { Display::None };
     for mut style in &mut overlays {
         if style.display != display {
             style.display = display;
+        }
+    }
+}
+
+/// Escape closes the topmost overlay (fullscreen, then inventory) or toggles the
+/// pause menu when nothing else is open.
+fn handle_escape(
+    keys: Res<Input<KeyCode>>,
+    mut inventory: ResMut<InventoryOpen>,
+    mut fullscreen: ResMut<FullscreenOpen>,
+    mut pause: ResMut<PauseMenu>,
+    mut game_time: ResMut<GameTime>,
+) {
+    if !keys.just_pressed(KeyCode::Escape) {
+        return;
+    }
+    if fullscreen.0 {
+        fullscreen.0 = false;
+    } else if inventory.0 {
+        inventory.0 = false;
+    } else {
+        pause.0 = !pause.0;
+        if pause.0 {
+            game_time.pause();
+        } else {
+            game_time.resume();
+        }
+    }
+}
+
+fn update_pause_overlay(
+    pause: Res<PauseMenu>,
+    mut overlays: Query<&mut Style, With<PauseMenuOverlay>>,
+) {
+    let display = if pause.0 { Display::Flex } else { Display::None };
+    for mut style in &mut overlays {
+        if style.display != display {
+            style.display = display;
+        }
+    }
+}
+
+fn handle_pause_buttons(
+    mut interactions: Query<(&Interaction, &PauseAction), Changed<Interaction>>,
+    mut pause: ResMut<PauseMenu>,
+    mut game_time: ResMut<GameTime>,
+    mut next_phase: ResMut<NextState<GamePhase>>,
+    mut exit: EventWriter<AppExit>,
+) {
+    for (interaction, action) in &mut interactions {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        match action {
+            PauseAction::Return => {
+                pause.0 = false;
+                game_time.resume();
+            }
+            PauseAction::Menu => {
+                pause.0 = false;
+                game_time.resume();
+                next_phase.set(GamePhase::MainMenu);
+            }
+            PauseAction::Quit => {
+                exit.send(AppExit);
+            }
         }
     }
 }
@@ -1220,7 +1444,8 @@ mod tests {
             .resource_mut::<Assets<CircleMaterial>>()
             .add(CircleMaterial {
                 uniform: CircleUniform {
-                    fill_color: Color::BLACK,
+                    fill_top: Color::BLACK,
+                    fill_bottom: Color::BLACK,
                     ring_color: Color::GREEN,
                     progress_color: Color::GREEN,
                     size: Vec2::splat(98.0),
@@ -1261,5 +1486,63 @@ mod tests {
             .spawn((Interaction::Pressed, DevModeButton));
         app.update();
         assert!(!app.world.resource::<DevMode>().0);
+    }
+
+    #[test]
+    fn escape_closes_inventory_before_pausing() {
+        let mut app = App::new();
+        app.init_resource::<InventoryOpen>()
+            .init_resource::<FullscreenOpen>()
+            .init_resource::<PauseMenu>()
+            .init_resource::<GameTime>()
+            .init_resource::<Input<KeyCode>>()
+            .add_systems(Update, handle_escape);
+
+        app.world.resource_mut::<InventoryOpen>().0 = true;
+        app.world
+            .resource_mut::<Input<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+
+        assert!(!app.world.resource::<InventoryOpen>().0);
+        assert!(!app.world.resource::<PauseMenu>().0);
+    }
+
+    #[test]
+    fn escape_toggles_pause_when_nothing_is_open() {
+        let mut app = App::new();
+        app.init_resource::<InventoryOpen>()
+            .init_resource::<FullscreenOpen>()
+            .init_resource::<PauseMenu>()
+            .init_resource::<GameTime>()
+            .init_resource::<Input<KeyCode>>()
+            .add_systems(Update, handle_escape);
+
+        app.world
+            .resource_mut::<Input<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+
+        assert!(app.world.resource::<PauseMenu>().0);
+        assert!(app.world.resource::<GameTime>().paused);
+    }
+
+    #[test]
+    fn pause_return_resumes_the_clock() {
+        let mut app = App::new();
+        app.add_state::<GamePhase>();
+        app.init_resource::<PauseMenu>()
+            .init_resource::<GameTime>()
+            .add_event::<AppExit>()
+            .add_systems(Update, handle_pause_buttons);
+
+        app.world.resource_mut::<PauseMenu>().0 = true;
+        app.world.resource_mut::<GameTime>().pause();
+        app.world
+            .spawn((Interaction::Pressed, PauseAction::Return));
+        app.update();
+
+        assert!(!app.world.resource::<PauseMenu>().0);
+        assert!(!app.world.resource::<GameTime>().paused);
     }
 }
