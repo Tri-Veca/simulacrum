@@ -35,6 +35,10 @@ milestones in `ROADMAP.md`.
 
 ### Changed
 
+- **Vibrant need-icon rings** (`presentation/ui/game_hud/mod.rs`): the six
+  secondary need icons now use saturated hues (amber, azure, violet, cyan, red,
+  lime) so their rings pop like the health bar and the inventory money text; the
+  energy progress arc is a bright lime fill over a dimmed track.
 - **Darker, more translucent HUD** (`presentation/ui/game_hud`): the inventory
   panel, DEV/fullscreen buttons, and need icons now use a dark translucent
   treatment matching the controls panel, and the need-icon rings are 1px thicker.

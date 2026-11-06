@@ -210,13 +210,15 @@ enum NeedKind {
 
 impl NeedKind {
     fn color(self) -> Color {
+        // Vivid, saturated hues so the icon rings pop like the health bar and
+        // the inventory money text.
         match self {
-            NeedKind::Food => c(232, 162, 31, 1.0),
-            NeedKind::Social => c(47, 111, 214, 1.0),
-            NeedKind::Joy => c(154, 63, 208, 1.0),
-            NeedKind::Career => c(111, 160, 200, 1.0),
-            NeedKind::Stress => c(139, 26, 26, 1.0),
-            NeedKind::Energy => c(60, 182, 24, 1.0),
+            NeedKind::Food => c(255, 170, 28, 1.0),
+            NeedKind::Social => c(52, 144, 255, 1.0),
+            NeedKind::Joy => c(182, 88, 255, 1.0),
+            NeedKind::Career => c(64, 210, 226, 1.0),
+            NeedKind::Stress => c(255, 76, 76, 1.0),
+            NeedKind::Energy => c(140, 232, 62, 1.0),
         }
     }
 
