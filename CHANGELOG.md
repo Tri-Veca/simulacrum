@@ -22,6 +22,14 @@ milestones in `ROADMAP.md`.
   instead of a stale one. The per-frame appearance walk runs once, material/mesh
   matching is allocation-free, and the locomotion clip is only re-picked when the
   state changes. Turning is faster (`TURN_SMOOTH` 14 → 24).
+- **Spawn T-pose, jittery animation, and phantom auto-run**
+  (`presentation/world/spawning.rs`, `movement.rs`): the animation now starts on
+  the idle clip the moment it is attached (instead of an arbitrary first clip
+  that could be a walk/run), and the locomotion state cache only records a state
+  after a player was actually driven — previously the cache was set on the frame
+  the `AnimationPlayer` was still deferred, so the model could get stuck playing
+  a random clip. Releasing the movement keys also cancels the exhaustion glide
+  immediately, so the player never keeps moving on their own.
 
 ### Changed
 

@@ -232,6 +232,20 @@ pub fn player_movement_input(
     }
 
     if *exhausted {
+        // Releasing the movement keys cancels the glide immediately, so the
+        // player never keeps running on their own after letting go.
+        let holding = keys.pressed(KeyCode::W)
+            || keys.pressed(KeyCode::A)
+            || keys.pressed(KeyCode::S)
+            || keys.pressed(KeyCode::D);
+        if !holding {
+            motion.moving = false;
+            motion.running = false;
+            *stop_timer = 0.0;
+            *last_dir = Vec2::ZERO;
+            return;
+        }
+
         // Ease to a stop from the speed the player was already at (a sprint keeps
         // its speed longer), over a longer curve instead of snapping.
         if *stop_timer <= 0.0 && last_dir.length_squared() > 0.0 {

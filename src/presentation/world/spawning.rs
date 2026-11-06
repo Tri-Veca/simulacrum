@@ -693,7 +693,11 @@ pub fn attach_player_animation(
     let Some(gltf) = gltf_assets.get(&handle) else {
         return;
     };
-    let Some(clip_handle) = gltf.named_animations.values().next().cloned() else {
+    // Start on the idle clip (not an arbitrary first clip) so the model never
+    // shows its T-pose rest or accidentally runs on spawn.
+    let Some(clip_handle) = pick_clip(gltf, &["idle"])
+        .or_else(|| gltf.named_animations.values().next().cloned())
+    else {
         return;
     };
     let Some(clip) = clips.get(&clip_handle) else {
@@ -705,9 +709,13 @@ pub fn attach_player_animation(
         while let Some(entity) = stack.pop() {
             if let Ok(name) = names.get(entity) {
                 if clip.compatible_with(name) {
+                    // Start on the idle clip so the T-pose rest never shows.
+                    let mut player = AnimationPlayer::default();
+                    player.play(clip_handle.clone());
+                    player.set_repeat(RepeatAnimation::Forever);
                     commands
                         .entity(entity)
-                        .insert((AnimationPlayer::default(), PlayerModelAnimation));
+                        .insert((player, PlayerModelAnimation));
                     info!("player animation attached on scene node '{}'", name.as_str());
                     break;
                 }
@@ -765,16 +773,22 @@ pub fn drive_player_animation(
         return;
     };
 
-    let clip_name = gltf
-        .named_animations
-        .iter()
-        .find(|(_, h)| **h == clip)
-        .map(|(name, _)| name.clone());
-    info!("player locomotion clip -> {:?}", clip_name);
-
+    let mut played = false;
     for mut player in &mut players {
         player.play(clip.clone());
         player.set_repeat(RepeatAnimation::Forever);
+        played = true;
     }
-    *last_state = Some(state);
+    // Only remember the state once we actually drove a player: the
+    // `AnimationPlayer` is inserted via deferred commands, so the first frame
+    // after attaching has no player to drive yet.
+    if played {
+        let clip_name = gltf
+            .named_animations
+            .iter()
+            .find(|(_, h)| **h == clip)
+            .map(|(name, _)| name.clone());
+        info!("player locomotion clip -> {:?}", clip_name);
+        *last_state = Some(state);
+    }
 }
