@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions map to the
 milestones in `ROADMAP.md`.
 
+## [Unreleased]
+
+### Fixed
+
+- **No duplicate population on re-entering Play** (`simulation/state.rs`,
+  `presentation/ui/character.rs`): leaving `Playing` now despawns the character
+  population and nameplates and clears the selection, so pause → Menu → play
+  again no longer spawns a second set of characters (which caused "ghost" copies
+  of the player/NPCs and mismatched talk targets).
+- **HUD keys are ignored while typing** (`presentation/ui/game_hud`): `I`, `H`,
+  and `Esc` no longer open the inventory / controls / pause menu while the chat
+  input is active.
+
+### Changed
+
+- **Darker, more translucent HUD** (`presentation/ui/game_hud`): the inventory
+  panel, DEV/fullscreen buttons, and need icons now use a dark translucent
+  treatment matching the controls panel, and the need-icon rings are 1px thicker.
+
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
 

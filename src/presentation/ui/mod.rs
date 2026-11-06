@@ -43,6 +43,10 @@ impl Plugin for UiPlugin {
             // --- Menu screens: spawn on enter, despawn on exit ---
             .add_systems(OnEnter(GamePhase::MainMenu), menu::setup_main_menu)
             .add_systems(OnExit(GamePhase::MainMenu), menu::despawn_main_menu)
+            .add_systems(
+                OnExit(GamePhase::Playing),
+                character::despawn_nameplates,
+            )
             .add_systems(OnEnter(GamePhase::Worlds), worlds::setup_worlds)
             .add_systems(OnExit(GamePhase::Worlds), worlds::despawn_worlds)
             .add_systems(OnEnter(GamePhase::CreateWorld), create_world::setup_create_world)

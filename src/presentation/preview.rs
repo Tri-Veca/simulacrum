@@ -437,7 +437,12 @@ pub fn frame_preview_camera(
 }
 
 /// Despawns the preview camera, lights, and model.
-pub fn despawn_preview(mut commands: Commands, entities: Query<Entity, With<PreviewEntity>>) {
+pub fn despawn_preview(
+    mut commands: Commands,
+    entities: Query<Entity, (With<PreviewEntity>, Without<Parent>)>,
+) {
+    // Only top-level preview entities: `despawn_recursive` removes the children
+    // (including the scene container), so we never despawn one twice.
     for entity in &entities {
         commands.entity(entity).despawn_recursive();
     }

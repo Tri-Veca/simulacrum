@@ -50,6 +50,7 @@ impl Plugin for SimulationPlugin {
             .add_event::<PlayerMoveIntent>()
             .add_systems(Update, state::handle_player_confirmed)
             .add_systems(OnEnter(GamePhase::Playing), state::spawn_population)
+            .add_systems(OnExit(GamePhase::Playing), state::despawn_population)
             .add_systems(
                 Update,
                 (

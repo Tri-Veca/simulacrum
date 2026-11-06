@@ -247,6 +247,25 @@ pub fn update_selection_ring(
     }
 }
 
+/// Clears world-anchored nameplates, the highlight ring, and selection when
+/// leaving the world.
+pub fn despawn_nameplates(
+    mut commands: Commands,
+    plates: Query<Entity, With<Nameplate>>,
+    mut rings: Query<&mut Visibility, With<SelectionRing>>,
+    mut selection: ResMut<SelectedCharacter>,
+    mut hovered: ResMut<HoveredCharacter>,
+) {
+    for entity in &plates {
+        commands.entity(entity).despawn_recursive();
+    }
+    for mut visibility in &mut rings {
+        *visibility = Visibility::Hidden;
+    }
+    selection.id = None;
+    hovered.id = None;
+}
+
 /// Positions nameplates over their beans, highlights hover/selection, and shows
 /// the interest tier only in dev mode.
 pub fn update_nameplates(

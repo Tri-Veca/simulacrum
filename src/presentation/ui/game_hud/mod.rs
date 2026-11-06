@@ -22,6 +22,7 @@ use bevy::ui::{FocusPolicy, UiScale};
 use crate::characters::character::{Character, CharacterKind, HEALTH_MAX};
 use crate::presentation::debug::DevMode;
 use crate::presentation::ui::design::{self, ButtonSize, UiArt};
+use crate::presentation::ui::dialogue::PlayerInput;
 use crate::presentation::world::movement::PlayerMotion;
 use crate::simulation::movement::Position;
 use crate::simulation::state::GamePhase;
@@ -48,7 +49,7 @@ const HEALTH_H: f32 = 26.0;
 // The glyph keeps its size; a thicker ring hugs it, and the outer ring is 10%
 // larger than the previous pass so the glyph sits safely inside.
 const ICON_GLYPH: f32 = 46.0 * ICON_SCALE;
-const ICON_RING: f32 = 5.5;
+const ICON_RING: f32 = 6.5;
 const ICON_PADDING: f32 = 4.0;
 const ICON_OUTER_SCALE: f32 = 1.1 * 1.15;
 const ICON_SIZE: f32 =
@@ -93,7 +94,6 @@ fn c(r: u8, g: u8, b: u8, a: f32) -> Color {
 
 const CLOCK_FILL: (u8, u8, u8) = (223, 226, 230);
 const CLOCK_OUTLINE: (u8, u8, u8) = (27, 30, 34);
-const INK: (u8, u8, u8) = (31, 35, 39);
 const SLOT_NUMBER: (u8, u8, u8) = (43, 47, 51);
 const MONEY_FILL: (u8, u8, u8) = (143, 216, 79);
 const MONEY_OUTLINE: (u8, u8, u8) = (47, 90, 20);
@@ -482,10 +482,10 @@ fn spawn_hud(
             size: Vec2::new(PANEL_W, PANEL_H),
             radius: PANEL_RADIUS,
             border_width: 1.0,
-            top_color: c(191, 193, 196, 0.78),
-            mid_color: c(175, 178, 181, 0.75),
-            bottom_color: c(150, 153, 157, 0.71),
-            border_color: c(255, 255, 255, 0.90),
+            top_color: c(32, 36, 42, 0.86),
+            mid_color: c(22, 25, 30, 0.84),
+            bottom_color: c(12, 14, 18, 0.82),
+            border_color: c(255, 255, 255, 0.25),
         },
     });
     let health_fill = gradient_mats.add(GradientMaterial {
@@ -496,11 +496,11 @@ fn spawn_hud(
         },
     });
 
-    let button_ring = c(255, 255, 255, 0.78);
+    let button_ring = c(255, 255, 255, 0.55);
     let fullscreen = circle_mats.add(CircleMaterial {
         uniform: CircleUniform {
-            fill_top: c(198, 200, 206, 0.74),
-            fill_bottom: c(110, 112, 118, 0.74),
+            fill_top: c(70, 74, 82, 0.55),
+            fill_bottom: c(28, 31, 36, 0.55),
             ring_color: button_ring,
             progress_color: button_ring,
             size: Vec2::splat(FULLSCREEN_SIZE),
@@ -513,8 +513,8 @@ fn spawn_hud(
 
     let dev_button = circle_mats.add(CircleMaterial {
         uniform: CircleUniform {
-            fill_top: c(198, 200, 206, 0.74),
-            fill_bottom: c(110, 112, 118, 0.74),
+            fill_top: c(70, 74, 82, 0.55),
+            fill_bottom: c(28, 31, 36, 0.55),
             ring_color: button_ring,
             progress_color: button_ring,
             size: Vec2::splat(FULLSCREEN_SIZE),
@@ -672,8 +672,8 @@ fn spawn_hud(
                     };
                     let material = circle_mats.add(CircleMaterial {
                         uniform: CircleUniform {
-                            fill_top: c(76, 78, 84, 0.66),
-                            fill_bottom: c(38, 40, 45, 0.66),
+                            fill_top: c(44, 48, 55, 0.52),
+                            fill_bottom: c(18, 20, 24, 0.52),
                             ring_color: dimmed,
                             progress_color: ring,
                             size: Vec2::splat(ICON_SIZE),
@@ -776,10 +776,10 @@ fn spawn_hud(
                             header,
                             "Inventory",
                             TITLE_SIZE,
-                            c(INK.0, INK.1, INK.2, 1.0),
-                            c(10, 12, 14, 0.45),
+                            c(232, 236, 242, 1.0),
+                            c(0, 0, 0, 0.55),
                             0.9,
-                            Some(c(255, 255, 255, 0.35)),
+                            Some(c(0, 0, 0, 0.35)),
                             Style::default(),
                         );
                         header
@@ -1309,7 +1309,15 @@ fn update_stamina_ring(
     }
 }
 
-fn toggle_inventory(keys: Res<Input<KeyCode>>, mut open: ResMut<InventoryOpen>) {
+fn toggle_inventory(
+    keys: Res<Input<KeyCode>>,
+    input: Res<PlayerInput>,
+    mut open: ResMut<InventoryOpen>,
+) {
+    // While typing, letters belong to the chat input.
+    if input.active {
+        return;
+    }
     if keys.just_pressed(KeyCode::I) {
         open.0 = !open.0;
     }
@@ -1317,10 +1325,11 @@ fn toggle_inventory(keys: Res<Input<KeyCode>>, mut open: ResMut<InventoryOpen>) 
 
 fn toggle_controls(
     keys: Res<Input<KeyCode>>,
+    input: Res<PlayerInput>,
     mut open: Local<bool>,
     mut panels: Query<&mut Style, With<ControlsPanel>>,
 ) {
-    if keys.just_pressed(KeyCode::H) {
+    if !input.active && keys.just_pressed(KeyCode::H) {
         *open = !*open;
     }
     let display = if *open { Display::Flex } else { Display::None };
@@ -1367,10 +1376,10 @@ fn update_fullscreen_button(
             let (top, bottom) = match interaction {
                 Interaction::Pressed => {
                     open.0 = true;
-                    (c(142, 144, 150, 0.82), c(78, 80, 86, 0.82))
+                    (c(52, 56, 63, 0.62), c(20, 22, 26, 0.62))
                 }
-                Interaction::Hovered => (c(222, 224, 230, 0.82), c(138, 140, 146, 0.82)),
-                Interaction::None => (c(198, 200, 206, 0.74), c(110, 112, 118, 0.74)),
+                Interaction::Hovered => (c(90, 95, 104, 0.62), c(40, 44, 50, 0.62)),
+                Interaction::None => (c(70, 74, 82, 0.55), c(28, 31, 36, 0.55)),
             };
             material.uniform.fill_top = top;
             material.uniform.fill_bottom = bottom;
@@ -1388,9 +1397,9 @@ fn update_dev_button(
     for (interaction, handle) in &mut interactions {
         if let Some(material) = materials.get_mut(handle) {
             let (top, bottom) = match interaction {
-                Interaction::Pressed => (c(142, 144, 150, 0.82), c(78, 80, 86, 0.82)),
-                Interaction::Hovered => (c(222, 224, 230, 0.82), c(138, 140, 146, 0.82)),
-                Interaction::None => (c(198, 200, 206, 0.74), c(110, 112, 118, 0.74)),
+                Interaction::Pressed => (c(52, 56, 63, 0.62), c(20, 22, 26, 0.62)),
+                Interaction::Hovered => (c(90, 95, 104, 0.62), c(40, 44, 50, 0.62)),
+                Interaction::None => (c(70, 74, 82, 0.55), c(28, 31, 36, 0.55)),
             };
             material.uniform.fill_top = top;
             material.uniform.fill_bottom = bottom;
@@ -1414,12 +1423,14 @@ fn update_fullscreen_overlay(
 /// pause menu when nothing else is open.
 fn handle_escape(
     keys: Res<Input<KeyCode>>,
+    input: Res<PlayerInput>,
     mut inventory: ResMut<InventoryOpen>,
     mut fullscreen: ResMut<FullscreenOpen>,
     mut pause: ResMut<PauseMenu>,
     mut game_time: ResMut<GameTime>,
 ) {
-    if !keys.just_pressed(KeyCode::Escape) {
+    // While typing, Escape closes the chat input instead.
+    if input.active || !keys.just_pressed(KeyCode::Escape) {
         return;
     }
     if fullscreen.0 {
@@ -1649,6 +1660,7 @@ mod tests {
             .init_resource::<PauseMenu>()
             .init_resource::<GameTime>()
             .init_resource::<Input<KeyCode>>()
+            .init_resource::<PlayerInput>()
             .add_systems(Update, handle_escape);
 
         app.world.resource_mut::<InventoryOpen>().0 = true;
@@ -1669,6 +1681,7 @@ mod tests {
             .init_resource::<PauseMenu>()
             .init_resource::<GameTime>()
             .init_resource::<Input<KeyCode>>()
+            .init_resource::<PlayerInput>()
             .add_systems(Update, handle_escape);
 
         app.world

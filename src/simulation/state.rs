@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use rand::Rng;
 
+use crate::characters::character::Character;
 use crate::characters::creation::CharacterConfig;
 use crate::characters::generation::{
     generate_population_with, GenerationRules, GENERATION_DATA_DIR,
@@ -157,7 +158,12 @@ pub fn spawn_population(
     regions: Res<RegionRegistry>,
     creation: Option<Res<PlayerCreation>>,
     mut population: ResMut<Population>,
+    existing: Query<Entity, With<Character>>,
 ) {
+    // Re-entering Playing must replace the population, never duplicate it.
+    for entity in &existing {
+        commands.entity(entity).despawn_recursive();
+    }
     let mut rng = rand::thread_rng();
     population.ids.clear();
 
@@ -213,6 +219,14 @@ pub fn spawn_population(
             Position::new(0.0, 0.0, 12.0)
         };
         commands.spawn((character, CurrentAction::default(), position));
+    }
+}
+
+/// Removes the character population when the world is left, so re-entering
+/// `Playing` never leaves duplicates behind.
+pub fn despawn_population(mut commands: Commands, characters: Query<Entity, With<Character>>) {
+    for entity in &characters {
+        commands.entity(entity).despawn_recursive();
     }
 }
 
