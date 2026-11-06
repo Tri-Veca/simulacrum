@@ -8,11 +8,14 @@ for the codebase layout.
 
 ## Current Version
 
-**v0.4 — Dialogue.** Characters speak short "bark" lines shown as subtitles at a
-normal speaking cadence. Barks come from authored templates by default, with an
-optional local LLM voice via a bundled llama.cpp `llama-server` sidecar (plugged
-in behind a provider trait). Simulation, characters, and narrative (v0.1–v0.3)
-are in place.
+**v0.5 — Character Creation & Life Loop.** A full menu flow (Home → Create World →
+Mode → Creator → Play), a personality-first character creator with a live 3D
+preview, a data-driven customization pipeline (body type, skin, hair, hair
+colour, eyes, clothes, shoes) that swaps meshes and tints materials on one shared
+rig, and an animated MakeHuman player character. The in-game HUD shows the clock,
+health, needs, inventory, and stamina; a pause menu, contextual talk prompts, and
+dev-mode overlays are included. Permadeath and the rebirth life loop are deferred
+to a later increment.
 
 ## Running
 
@@ -22,20 +25,23 @@ cargo run
 
 ### Controls
 
-- `W` / `A` / `S` / `D` — move
-- `Space` / `Left Ctrl` — up / down
-- `Left Shift` — sprint
+- `W` / `A` / `S` / `D` — move (camera-relative)
+- `Left Shift` — sprint (drains stamina)
 - Hold **right mouse button** — look around (locks the cursor)
-- **Left-click a bean** — select it (opens its character panel and a **Talk**
-  button)
-- **Talk** — opens a text field; type a message and press **Enter** (or **Send**)
-  to talk to that character. The character replies, then waits for you (it does
-  not keep talking on its own). `Esc` closes the field.
+- **Left-click an NPC** — select it; a contextual **Talk** prompt appears next to it
+- **Talk** / `E` — opens a text field; type a message and press **Enter** (or
+  **Send**) to talk to that character. The character replies, then waits for you
+  (it does not keep talking on its own). `Esc` closes the field.
+- `I` — toggle the inventory panel
+- `H` — toggle the controls / button-prompt panel
+- `Esc` — close the inventory/fullscreen, or open the pause menu (Return / Menu /
+  Quit)
+- `F3` — toggle the free-fly debug camera (`Space` / `Left Ctrl` move it up/down)
 - Subtitles hold for ~10s or until you **left-click** to dismiss
-- `F4` *(debug builds)* — cycle bark placement (Bar / Bubble / Panel)
-- `F5` / `F6` *(debug builds)* — override narrative depth / character kind while
-  tuning the LLM harness
-- `F7` *(debug builds)* — send a TierChanged bark for the selected bean
+- `F4` / `F5` / `F6` / `F7` *(debug builds)* — dialogue-harness placement / depth /
+  kind overrides and a tier bark
+- **DEV** (wrench button, bottom-right) — shows bean/tick/voice info, the narrative
+  event log, NPC stats, and interest tiers
 
 The game's character voice runs through the dialogue harness — see
 `docs/systems/dialogue-harness.md` for the Prime Directive, tier ladder,

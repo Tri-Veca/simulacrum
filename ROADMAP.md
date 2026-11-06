@@ -27,7 +27,7 @@ Versions are scoped deliberately. Each version must keep `cargo check` and
 - LLM provider under `src/infrastructure/llm/` returns voice only.
 - AI-use transparency surfaced clearly to the player.
 
-## v0.5 — Character Creation & Life Loop
+## v0.5 — Character Creation & Life Loop ✅ complete
 
 - Advanced, personality-first character creation.
 - Region choice; spawn with balanced stats.

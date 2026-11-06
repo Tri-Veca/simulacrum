@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions map to the
 milestones in `ROADMAP.md`.
 
-## [Unreleased] — v0.5 Character Creation & Life Loop
+## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
 
 - **Home (main menu) screen** (`presentation/ui/menu.rs`, art under
@@ -191,11 +191,12 @@ milestones in `ROADMAP.md`.
 - The Worlds list is in-memory; there is not yet a path back to the main menu from
   Play, so created worlds only appear on a later visit to Worlds.
 
-### Status: in progress
+### Status: complete
 
-v0.5 is in progress. Character creation, the multi-screen menu, the creator with
-live preview, and the animated in-game player are working. Permadeath and the
-rebirth life loop remain for a later increment.
+v0.5 is complete as of 2026-11-05. Character creation, the multi-screen menu, the
+creator with live preview, the animated in-game player, the data-driven
+customization pipeline, and the polished HUD are working. Permadeath and the
+rebirth life loop are deferred to a later increment (tracked for v0.6+).
 
 ## [0.4.0] — 2026-10-13 — Dialogue & LLM Voice
 ### Added
