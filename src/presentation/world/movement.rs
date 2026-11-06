@@ -25,8 +25,15 @@ use crate::simulation::time::GameTime;
 const FOLLOW_DISTANCE: f32 = 3.5;
 /// Where the follow camera looks, above the player's feet.
 const FOLLOW_LOOK_HEIGHT: f32 = 1.0;
-/// Camera follow smoothing rate (higher = snappier).
-const CAMERA_SMOOTH: f32 = 14.0;
+/// How quickly the character turns to face its movement direction.
+const TURN_SMOOTH: f32 = 14.0;
+
+/// Shortest-path angle interpolation, so turning across the ±π seam is smooth.
+fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
+    let delta = (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    from + delta * t
+}
 
 /// Which camera behaviour is active.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -174,17 +181,8 @@ pub fn camera_controller(
             let rotation = Quat::from_euler(EulerRot::YXZ, camera.yaw, camera.pitch, 0.0);
             let forward = rotation * Vec3::NEG_Z;
             let target = Vec3::new(position.x, position.y + FOLLOW_LOOK_HEIGHT, position.z);
-            let desired = target - forward * FOLLOW_DISTANCE;
-            // Smooth the follow position, but snap when the camera is far away
-            // (e.g. the first frame after the player spawns).
-            let distance = transform.translation.distance(desired);
-            let smooth = if distance > 20.0 {
-                1.0
-            } else {
-                1.0 - (-CAMERA_SMOOTH * time.delta_seconds()).exp()
-            };
-            transform.translation = transform.translation.lerp(desired, smooth);
-            // Mouse look is applied immediately so it never feels laggy.
+            // Direct follow: the camera never lags behind or "pulls back".
+            transform.translation = target - forward * FOLLOW_DISTANCE;
             transform.rotation = rotation;
         }
     }
@@ -206,6 +204,7 @@ pub fn player_movement_input(
     camera: Query<&FreeCamera>,
     stats: Res<PlayerStats>,
     game_time: Res<GameTime>,
+    time: Res<Time>,
     mut intents: EventWriter<PlayerMoveIntent>,
     mut facing: ResMut<PlayerFacing>,
     mut motion: ResMut<PlayerMotion>,
@@ -259,7 +258,10 @@ pub fn player_movement_input(
     let run = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     motion.moving = true;
     motion.running = run;
-    facing.0 = direction.x.atan2(direction.y);
+    // Turn smoothly toward the movement direction instead of snapping.
+    let target_yaw = direction.x.atan2(direction.y);
+    let turn = 1.0 - (-TURN_SMOOTH * time.delta_seconds()).exp();
+    facing.0 = lerp_angle(facing.0, target_yaw, turn);
     intents.send(PlayerMoveIntent {
         dx: direction.x,
         dz: direction.y,

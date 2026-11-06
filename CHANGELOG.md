@@ -145,9 +145,10 @@ milestones in `ROADMAP.md`.
   with a ground ring and a tinted nameplate. The DEV button is now a circular
   wrench button matching the fullscreen button, and `H` toggles a controls panel
   built from the Kenney input-prompt art (WASD, Shift, RMB, E, I, Esc, H). The
-  follow camera is now a close, wide third-person view (3.5 units back, 65° FOV,
-  lower pitch) that smooths its position toward the player while applying mouse
-  look immediately (Skate-like). The selected-NPC stats panel is centred and only
+  follow camera is a close, wide third-person view (3.5 units back, 65° FOV,
+  lower pitch) that follows the player directly with immediate mouse look, so it
+  never lags or pulls back. The character turns smoothly toward its movement
+  direction instead of snapping. The selected-NPC stats panel is centred and only
   appears in dev mode.
 
 ### Fixed
