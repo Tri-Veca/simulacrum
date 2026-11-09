@@ -6,48 +6,6 @@ milestones in `ROADMAP.md`.
 
 ## [Unreleased]
 
-### Fixed
-
-- **No duplicate population on re-entering Play** (`simulation/state.rs`,
-  `presentation/ui/character.rs`): leaving `Playing` now despawns the character
-  population and nameplates and clears the selection, so pause → Menu → play
-  again no longer spawns a second set of characters (which caused "ghost" copies
-  of the player/NPCs and mismatched talk targets).
-- **HUD keys are ignored while typing** (`presentation/ui/game_hud`): `I`, `H`,
-  and `Esc` no longer open the inventory / controls / pause menu while the chat
-  input is active.
-- **Movement/animation lag** (`presentation/world/`): the camera, player model,
-  and bean visuals now run explicitly after the simulation's movement (and the
-  controller after the camera), so they use the current frame's position/yaw
-  instead of a stale one. The per-frame appearance walk runs once, material/mesh
-  matching is allocation-free, and the locomotion clip is only re-picked when the
-  state changes. Turning is faster (`TURN_SMOOTH` 14 → 24).
-- **Spawn T-pose, jittery animation, and phantom auto-run**
-  (`presentation/world/spawning.rs`, `movement.rs`): the animation now starts on
-  the idle clip the moment it is attached (instead of an arbitrary first clip
-  that could be a walk/run), the model stays hidden until that clip is ready, and
-  the attach retries until the scene has fully spawned. The locomotion state
-  cache only records a state after a player was actually driven — previously the
-  cache was set on the frame the `AnimationPlayer` was still deferred, so the
-  model could get stuck playing a random clip. Releasing the movement keys also
-  cancels the exhaustion glide immediately, so the player never keeps moving on
-  their own.
-
-### Changed
-
-- **Vibrant need-icon rings** (`presentation/ui/game_hud/mod.rs`): the six
-  secondary need icons now use saturated hues (amber, azure, violet, cyan, red,
-  lime) so their rings pop like the health bar and the inventory money text; the
-  energy progress arc is a bright lime fill over a dimmed track.
-- **Darker, more translucent HUD** (`presentation/ui/game_hud`): the inventory
-  panel, DEV/fullscreen buttons, and need icons now use a dark translucent
-  treatment matching the controls panel, and the need-icon rings are 1px thicker.
-- **Smooth stop when stamina runs out** (`presentation/world/movement.rs`,
-  `simulation/movement.rs`): the move intent carries a 0–1 speed scale, and the
-  controller eases the player to a stop over ~0.9 s from the speed they were
-  already at (a sprint keeps sprint speed while fast, then drops through walk to
-  idle) instead of snapping to a halt.
-
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
 
@@ -210,6 +168,45 @@ milestones in `ROADMAP.md`.
   so it sat at chest height and drifted as the camera moved. It now anchors to
   the top of the head, divides by `UiScale`, and centres horizontally — locked
   to the speaker like the nameplates.
+- **No duplicate population on re-entering Play** (`simulation/state.rs`,
+  `presentation/ui/character.rs`): leaving `Playing` now despawns the character
+  population and nameplates and clears the selection, so pause → Menu → play
+  again no longer spawns a second set of characters (which caused "ghost" copies
+  of the player/NPCs and mismatched talk targets).
+- **HUD keys are ignored while typing** (`presentation/ui/game_hud`): `I`, `H`,
+  and `Esc` no longer open the inventory / controls / pause menu while the chat
+  input is active.
+- **Movement/animation lag** (`presentation/world/`): the camera, player model,
+  and bean visuals now run explicitly after the simulation's movement (and the
+  controller after the camera), so they use the current frame's position/yaw
+  instead of a stale one. The per-frame appearance walk runs once, material/mesh
+  matching is allocation-free, and the locomotion clip is only re-picked when the
+  state changes. Turning is faster (`TURN_SMOOTH` 14 → 24).
+- **Spawn T-pose, jittery animation, and phantom auto-run**
+  (`presentation/world/spawning.rs`, `movement.rs`): the animation now starts on
+  the idle clip the moment it is attached (instead of an arbitrary first clip
+  that could be a walk/run), the model stays hidden until that clip is ready, and
+  the attach retries until the scene has fully spawned. The locomotion state
+  cache only records a state after a player was actually driven — previously the
+  cache was set on the frame the `AnimationPlayer` was still deferred, so the
+  model could get stuck playing a random clip. Releasing the movement keys also
+  cancels the exhaustion glide immediately, so the player never keeps moving on
+  their own.
+
+### Changed
+
+- **Vibrant need-icon rings** (`presentation/ui/game_hud/mod.rs`): the six
+  secondary need icons now use saturated hues (amber, azure, violet, cyan, red,
+  lime) so their rings pop like the health bar and the inventory money text; the
+  energy progress arc is a bright lime fill over a dimmed track.
+- **Darker, more translucent HUD** (`presentation/ui/game_hud`): the inventory
+  panel, DEV/fullscreen buttons, and need icons now use a dark translucent
+  treatment matching the controls panel, and the need-icon rings are 1px thicker.
+- **Smooth stop when stamina runs out** (`presentation/world/movement.rs`,
+  `simulation/movement.rs`): the move intent carries a 0–1 speed scale, and the
+  controller eases the player to a stop over ~0.9 s from the speed they were
+  already at (a sprint keeps sprint speed while fast, then drops through walk to
+  idle) instead of snapping to a halt.
 
 ### Notes
 
@@ -241,6 +238,9 @@ v0.5 is complete as of 2026-11-05. Character creation, the multi-screen menu, th
 creator with live preview, the animated in-game player, the data-driven
 customization pipeline, and the polished HUD are working. Permadeath and the
 rebirth life loop are deferred to a later increment (tracked for v0.6+).
+
+Re-released 2026-11-09 with post-release movement/animation fixes and the vibrant
+need-icon rings.
 
 ## [0.4.0] — 2026-10-13 — Dialogue & LLM Voice
 ### Added
