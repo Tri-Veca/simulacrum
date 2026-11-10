@@ -26,9 +26,7 @@ const FOLLOW_DISTANCE: f32 = 3.5;
 /// Where the follow camera looks, above the player's feet.
 const FOLLOW_LOOK_HEIGHT: f32 = 1.0;
 /// How quickly the character turns to face its movement direction.
-const TURN_SMOOTH: f32 = 24.0;
-/// How long the player eases to a stop when stamina runs out.
-const EXHAUST_STOP_TIME: f32 = 0.9;
+const TURN_SMOOTH: f32 = 14.0;
 
 /// Shortest-path angle interpolation, so turning across the ±π seam is smooth.
 fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
@@ -211,14 +209,10 @@ pub fn player_movement_input(
     mut facing: ResMut<PlayerFacing>,
     mut motion: ResMut<PlayerMotion>,
     mut exhausted: Local<bool>,
-    mut last_dir: Local<Vec2>,
-    mut stop_timer: Local<f32>,
-    mut was_running: Local<bool>,
 ) {
     if *phase.get() != GamePhase::Playing || player_input.active || game_time.paused {
         motion.moving = false;
         motion.running = false;
-        *stop_timer = 0.0;
         return;
     }
 
@@ -230,44 +224,9 @@ pub fn player_movement_input(
     if stats.stamina >= 0.1 {
         *exhausted = false;
     }
-
     if *exhausted {
-        // Releasing the movement keys cancels the glide immediately, so the
-        // player never keeps running on their own after letting go.
-        let holding = keys.pressed(KeyCode::W)
-            || keys.pressed(KeyCode::A)
-            || keys.pressed(KeyCode::S)
-            || keys.pressed(KeyCode::D);
-        if !holding {
-            motion.moving = false;
-            motion.running = false;
-            *stop_timer = 0.0;
-            *last_dir = Vec2::ZERO;
-            return;
-        }
-
-        // Ease to a stop from the speed the player was already at (a sprint keeps
-        // its speed longer), over a longer curve instead of snapping.
-        if *stop_timer <= 0.0 && last_dir.length_squared() > 0.0 {
-            *stop_timer = EXHAUST_STOP_TIME;
-        }
-        if *stop_timer > 0.0 {
-            *stop_timer = (*stop_timer - time.delta_seconds()).max(0.0);
-            let scale = *stop_timer / EXHAUST_STOP_TIME;
-            motion.moving = true;
-            motion.running = *was_running && scale > 0.5;
-            intents.send(PlayerMoveIntent {
-                dx: last_dir.x,
-                dz: last_dir.y,
-                run: *was_running,
-                scale,
-            });
-        } else {
-            motion.moving = false;
-            motion.running = false;
-            // Clear so the glide does not restart.
-            *last_dir = Vec2::ZERO;
-        }
+        motion.moving = false;
+        motion.running = false;
         return;
     }
 
@@ -293,16 +252,12 @@ pub fn player_movement_input(
     if direction.length_squared() <= f32::EPSILON {
         motion.moving = false;
         motion.running = false;
-        *stop_timer = 0.0;
         return;
     }
 
     let run = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     motion.moving = true;
     motion.running = run;
-    *last_dir = direction;
-    *stop_timer = 0.0;
-    *was_running = run;
     // Turn smoothly toward the movement direction instead of snapping.
     let target_yaw = direction.x.atan2(direction.y);
     let turn = 1.0 - (-TURN_SMOOTH * time.delta_seconds()).exp();
@@ -311,68 +266,5 @@ pub fn player_movement_input(
         dx: direction.x,
         dz: direction.y,
         run,
-        scale: 1.0,
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn read_intents(app: &App) -> Vec<PlayerMoveIntent> {
-        let events = app.world.resource::<Events<PlayerMoveIntent>>();
-        let mut reader = events.get_reader();
-        reader.read(events).copied().collect()
-    }
-
-    #[test]
-    fn exhaustion_eases_to_a_stop() {
-        let mut app = App::new();
-        app.add_state::<GamePhase>()
-            .init_resource::<PlayerInput>()
-            .init_resource::<PlayerStats>()
-            .init_resource::<GameTime>()
-            .init_resource::<Input<KeyCode>>()
-            .init_resource::<PlayerMotion>()
-            .init_resource::<PlayerFacing>()
-            .init_resource::<Time>()
-            .add_event::<PlayerMoveIntent>()
-            .add_systems(Update, player_movement_input);
-
-        // Enter Playing.
-        app.world
-            .resource_mut::<NextState<GamePhase>>()
-            .set(GamePhase::Playing);
-        app.update();
-
-        // Sprinting with stamina: a full-speed run intent.
-        app.world
-            .resource_mut::<Input<KeyCode>>()
-            .press(KeyCode::W);
-        app.world
-            .resource_mut::<Input<KeyCode>>()
-            .press(KeyCode::ShiftLeft);
-        app.world
-            .resource_mut::<Time>()
-            .advance_by(Duration::from_secs_f32(1.0 / 60.0));
-        app.update();
-        let last = *read_intents(&app).last().unwrap();
-        assert!((last.scale - 1.0).abs() < 1e-6);
-        assert!(last.run);
-
-        // Stamina runs out: the next intent is a decaying glide, not a hard stop.
-        app.world.resource_mut::<PlayerStats>().stamina = 0.0;
-        app.world
-            .resource_mut::<Time>()
-            .advance_by(Duration::from_secs_f32(1.0 / 60.0));
-        app.update();
-        let last = *read_intents(&app).last().unwrap();
-        assert!(
-            last.scale > 0.0 && last.scale < 1.0,
-            "expected a partial-speed glide, got {}",
-            last.scale
-        );
-        assert!(last.run, "the glide should preserve the sprint speed");
-    }
 }

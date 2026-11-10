@@ -34,6 +34,14 @@ milestones in `ROADMAP.md`.
   without regenerating the population. Saves also carry each character's
   `CurrentAction`.
 
+### Changed
+
+- **Locomotion reverted to the v0.5.0 feel** (`presentation/world/`): removed the
+  post-v0.5.0 exhaustion glide/speed scale and the explicit
+  presentation-after-simulation ordering, and restored `TURN_SMOOTH` to 14, so
+  movement responds immediately again. The save-only serde derive on `Position`
+  is kept.
+
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
 
