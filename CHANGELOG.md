@@ -45,9 +45,9 @@ milestones in `ROADMAP.md`.
   `PlayerInput.just_opened`, so it never lands in the text box.
 - **Shoe rendering** (`presentation/preview.rs`,
   `presentation/world/spawning.rs`): shoe materials stay opaque and double-sided,
-  and the shoe meshes are widened slightly at load, so the shoe interior/sole no
-  longer reads as holes and the body foot is less exposed. (The foot can still
-  poke through the upper in some poses; a weight-matching fix is still open.)
+  and each shoe mesh is re-skinned at load by copying the nearest body-foot
+  vertex's skin weights, so the shoe deforms with the foot instead of lagging
+  behind it and exposing the foot through the upper.
 
 ### Changed
 

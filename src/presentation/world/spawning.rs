@@ -553,13 +553,13 @@ pub fn configure_player_model_materials(
     assets.configured = true;
 }
 
-/// Widens the shoe meshes once so the body foot is less likely to poke through.
+/// Re-skins the shoe meshes to match the body's foot weights.
 ///
-/// The shared model's shoes are separate shells around the body's feet; on the
-/// default body the toes sit slightly outside the shoe upper. Expanding each
-/// shoe mesh around its own sole gives the foot more clearance without editing
-/// the GLB.
-pub fn widen_shoe_meshes(
+/// The export weights the shoes heavily to the calf and only lightly to the
+/// foot, so the shoe lags behind the foot during animation and the body foot
+/// pokes through the upper. For each shoe vertex we copy the skin weights of
+/// the nearest body-foot vertex, so the shoe deforms exactly with the foot.
+pub fn fix_shoe_meshes(
     assets: Res<PlayerModelAssets>,
     gltf_assets: Res<Assets<Gltf>>,
     nodes: Res<Assets<GltfNode>>,
@@ -577,9 +577,63 @@ pub fn widen_shoe_meshes(
         return;
     };
 
-    let mut expanded_any = false;
+    let body_handles = node_mesh_handles(gltf, &nodes, &gltf_meshes, |name| {
+        name == "human_export_copy"
+    });
+    let Some(body_handle) = body_handles.first() else {
+        return;
+    };
+    let Some((body_positions, body_joints, body_weights)) =
+        meshes.get(body_handle).and_then(skin_data)
+    else {
+        return;
+    };
+
+    // Only the feet and ankles are useful references.
+    let references: Vec<usize> = body_positions
+        .iter()
+        .enumerate()
+        .filter(|(_, position)| position[1] < 0.25)
+        .map(|(index, _)| index)
+        .collect();
+    if references.is_empty() {
+        return;
+    }
+
+    let shoe_handles = node_mesh_handles(gltf, &nodes, &gltf_meshes, |name| {
+        name.contains("shoe")
+    });
+    let mut fixed_any = false;
+    for handle in shoe_handles {
+        let Some(mut mesh) = meshes.get_mut(&handle) else {
+            continue;
+        };
+        if apply_body_weights(
+            &mut mesh,
+            &body_positions,
+            &body_joints,
+            &body_weights,
+            &references,
+        ) {
+            fixed_any = true;
+        }
+    }
+
+    if fixed_any {
+        info!("matched shoe skin weights to the body feet");
+        *done = true;
+    }
+}
+
+fn node_mesh_handles(
+    gltf: &Gltf,
+    nodes: &Assets<GltfNode>,
+    gltf_meshes: &Assets<GltfMesh>,
+    matches: impl Fn(&str) -> bool,
+) -> Vec<Handle<Mesh>> {
+    let mut handles = Vec::new();
     for (name, node_handle) in &gltf.named_nodes {
-        if !name.to_ascii_lowercase().contains("shoe") {
+        if !matches(&name.to_ascii_lowercase()) {
             continue;
         }
         let Some(node) = nodes.get(node_handle) else {
@@ -592,54 +646,73 @@ pub fn widen_shoe_meshes(
             continue;
         };
         for primitive in &gltf_mesh.primitives {
-            if let Some(mesh) = meshes.get_mut(&primitive.mesh) {
-                if expand_shoe_mesh(mesh) {
-                    expanded_any = true;
-                }
-            }
+            handles.push(primitive.mesh.clone());
         }
     }
-
-    if expanded_any {
-        *done = true;
-    }
+    handles
 }
 
-/// Expands a shoe mesh by a few percent, anchored at its lowest point so the
-/// sole stays on the ground while the upper clears the foot.
-fn expand_shoe_mesh(mesh: &mut Mesh) -> bool {
+fn skin_data(mesh: &Mesh) -> Option<(Vec<[f32; 3]>, Vec<[u16; 4]>, Vec<[f32; 4]>)> {
     let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return None;
+    };
+    let Some(VertexAttributeValues::Uint16x4(joints)) =
+        mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX)
+    else {
+        return None;
+    };
+    let Some(VertexAttributeValues::Float32x4(weights)) =
+        mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)
+    else {
+        return None;
+    };
+    Some((positions.clone(), joints.clone(), weights.clone()))
+}
+
+fn apply_body_weights(
+    mesh: &mut Mesh,
+    body_positions: &[[f32; 3]],
+    body_joints: &[[u16; 4]],
+    body_weights: &[[f32; 4]],
+    references: &[usize],
+) -> bool {
+    let Some(VertexAttributeValues::Float32x3(shoe_positions)) =
         mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
         return false;
     };
-    if positions.is_empty() {
-        return false;
+    let shoe_positions = shoe_positions.clone();
+
+    let mut joints = Vec::with_capacity(shoe_positions.len());
+    let mut weights = Vec::with_capacity(shoe_positions.len());
+    for shoe in &shoe_positions {
+        let mut nearest = references[0];
+        let mut nearest_distance = f32::INFINITY;
+        for &index in references {
+            let body = body_positions[index];
+            let dx = shoe[0] - body[0];
+            let dy = shoe[1] - body[1];
+            let dz = shoe[2] - body[2];
+            let distance = dx * dx + dy * dy + dz * dz;
+            if distance < nearest_distance {
+                nearest_distance = distance;
+                nearest = index;
+            }
+        }
+        joints.push(body_joints[nearest]);
+        weights.push(body_weights[nearest]);
     }
 
-    let mut min_y = f32::INFINITY;
-    let mut centroid = Vec3::ZERO;
-    for position in positions {
-        min_y = min_y.min(position[1]);
-        centroid += Vec3::from(*position);
-    }
-    centroid /= positions.len() as f32;
-
-    const WIDEN: f32 = 1.06;
-    let widened: Vec<[f32; 3]> = positions
-        .iter()
-        .map(|position| {
-            let position = Vec3::from(*position);
-            let widened = Vec3::new(
-                centroid.x + (position.x - centroid.x) * WIDEN,
-                min_y + (position.y - min_y) * WIDEN,
-                centroid.z + (position.z - centroid.z) * WIDEN,
-            );
-            [widened.x, widened.y, widened.z]
-        })
-        .collect();
-
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, widened);
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_JOINT_INDEX,
+        VertexAttributeValues::Uint16x4(joints),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_JOINT_WEIGHT,
+        VertexAttributeValues::Float32x4(weights),
+    );
     true
 }
 

@@ -35,7 +35,7 @@ impl Plugin for WorldPlugin {
                         .run_if(in_state(GamePhase::Playing)),
                     spawning::sync_bean_visuals,
                     spawning::attach_bean_visuals,
-                    spawning::widen_shoe_meshes,
+                    spawning::fix_shoe_meshes,
                 ),
             );
     }
