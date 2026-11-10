@@ -8,6 +8,9 @@
 # Per-session tuning logs (not source)
 /logs
 
+# Local game data (saves, characters, screenshots, config)
+/game_data
+
 # Bevy
 /assets/**/*.meta
 

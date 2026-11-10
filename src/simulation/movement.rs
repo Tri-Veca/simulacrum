@@ -10,6 +10,7 @@
 //! the position stays authoritative state owned by this module alone.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::characters::character::{Character, CharacterKind};
 use crate::simulation::location::LocationRegistry;
@@ -28,7 +29,7 @@ pub const PLAYER_RUN_SPEED_UNITS_PER_SEC: f32 = 12.0;
 pub const ARRIVE_EPSILON: f32 = 0.35;
 
 /// A character's authoritative world position (y is height above ground).
-#[derive(Component, Debug, Clone, Copy, Default)]
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub x: f32,
     pub y: f32,

@@ -1,26 +1,29 @@
 //! The Worlds screen: every world instance the player has created.
 //!
-//! World instances are in-memory only for now; persistence lands in v0.8 (see
-//! `ROADMAP.md`). This screen is presentation-only.
+//! Worlds are saved on disk under `GameDirs::worlds`; this screen lists their
+//! headers and is presentation-only.
 
 use bevy::log::info;
 use bevy::prelude::*;
 
+use crate::infrastructure::persistence::GameDirs;
 use crate::presentation::ui::design::{self, ButtonSize, UiArt, INK_MUTED};
+use crate::simulation::region::RegionRegistry;
 use crate::simulation::state::GamePhase;
 
 /// One created world instance.
 #[derive(Debug, Clone)]
 pub struct WorldEntry {
+    pub id: String,
     pub name: String,
     pub region: String,
     pub mode: String,
 }
 
-/// Every world instance created this session.
+/// The worlds shown on the Worlds screen.
 ///
-/// TODO(persistence): v0.8 moves this into `infrastructure/persistence` so
-/// worlds survive restarts.
+/// Refreshed from the save headers on entering the phase, so saved worlds
+/// survive restarts.
 #[derive(Resource, Debug, Default)]
 pub struct WorldList {
     pub worlds: Vec<WorldEntry>,
@@ -37,8 +40,34 @@ pub enum WorldsAction {
     Open(usize),
 }
 
+/// Refreshes the worlds list from the saves on disk.
+///
+/// Runs on entering the Worlds phase so saved worlds survive restarts. A read
+/// failure leaves the previous list intact.
+pub fn refresh_world_list(dirs: Res<GameDirs>, mut list: ResMut<WorldList>) {
+    match crate::infrastructure::persistence::list_worlds(&dirs) {
+        Ok(headers) => {
+            list.worlds = headers
+                .into_iter()
+                .map(|header| WorldEntry {
+                    id: header.world_id,
+                    name: header.world_name,
+                    region: header.region_id,
+                    mode: header.mode.label().to_string(),
+                })
+                .collect();
+        }
+        Err(err) => bevy::log::warn!("failed to list worlds: {err}"),
+    }
+}
+
 /// Spawns the worlds screen when its phase is entered.
-pub fn setup_worlds(mut commands: Commands, art: Res<UiArt>, list: Res<WorldList>) {
+pub fn setup_worlds(
+    mut commands: Commands,
+    art: Res<UiArt>,
+    list: Res<WorldList>,
+    regions: Res<RegionRegistry>,
+) {
     let stage = design::spawn_chrome(&mut commands, &art, Some("WORLDS"), WorldsRoot);
     commands.entity(stage).with_children(|stage| {
         stage.spawn(TextBundle::from_section(
@@ -82,7 +111,11 @@ pub fn setup_worlds(mut commands: Commands, art: Res<UiArt>, list: Res<WorldList
         } else {
             for (index, world) in list.worlds.iter().take(5).enumerate() {
                 let top = 260.0 + index as f32 * 110.0;
-                let label = format!("{}  -  {}  -  {}", world.name, world.region, world.mode);
+                let region = regions
+                    .region(&world.region)
+                    .map(|region| region.name.clone())
+                    .unwrap_or_else(|| world.region.clone());
+                let label = format!("{}  -  {}  -  {}", world.name, region, world.mode);
                 design::button(
                     stage,
                     &art,
@@ -121,6 +154,7 @@ pub fn despawn_worlds(mut commands: Commands, roots: Query<Entity, With<WorldsRo
 /// Handles worlds-screen button presses.
 pub fn worlds_interaction(
     mut interactions: Query<(&Interaction, &WorldsAction), Changed<Interaction>>,
+    list: Res<WorldList>,
     mut next_phase: ResMut<NextState<GamePhase>>,
 ) {
     for (interaction, action) in &mut interactions {
@@ -130,7 +164,11 @@ pub fn worlds_interaction(
         match action {
             WorldsAction::Back => next_phase.set(GamePhase::MainMenu),
             // TODO: loading an existing world is not implemented yet.
-            WorldsAction::Open(index) => info!("TODO: open world #{index}"),
+            WorldsAction::Open(index) => {
+                if let Some(world) = list.worlds.get(*index) {
+                    info!("TODO: load world '{}' ({})", world.name, world.id);
+                }
+            }
         }
     }
 }

@@ -71,7 +71,7 @@ impl CoreStats {
 }
 
 /// Primary system: health, on a 0.0–100.0 scale.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Health(pub f32);
 
 impl Health {
@@ -89,7 +89,7 @@ impl Health {
 /// The four background systems, each on a 0.0–5.0 scale.
 ///
 /// `stress` is inverted: a higher value is worse.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BackgroundSystems {
     pub joy: f32,
     pub career: f32,
@@ -206,7 +206,7 @@ impl LifeTier {
 }
 
 /// Short-term emotional state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Mood {
     Playful,
     Brooding,
@@ -236,7 +236,7 @@ impl Mood {
 }
 
 /// Long-term personal goal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Goal {
     Revenge,
     Fame,
@@ -272,7 +272,7 @@ impl Goal {
 }
 
 /// How detailed a character's generated identity is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CharacterKind {
     /// The player-controlled character.
     Player,
@@ -283,7 +283,7 @@ pub enum CharacterKind {
 }
 
 /// The authoritative data behind every character entity.
-#[derive(Component, Debug, Clone, PartialEq)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Character {
     pub id: u32,
     pub name: String,

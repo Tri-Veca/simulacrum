@@ -557,6 +557,7 @@ fn record_world(worlds: &mut WorldList, regions: &RegionRegistry, config: &Chara
         config.name.trim().to_string()
     };
     worlds.worlds.push(WorldEntry {
+        id: String::new(),
         name,
         region,
         mode: config.mode.label().to_string(),

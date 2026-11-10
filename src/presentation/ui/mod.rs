@@ -47,7 +47,10 @@ impl Plugin for UiPlugin {
                 OnExit(GamePhase::Playing),
                 character::despawn_nameplates,
             )
-            .add_systems(OnEnter(GamePhase::Worlds), worlds::setup_worlds)
+            .add_systems(
+                OnEnter(GamePhase::Worlds),
+                (worlds::refresh_world_list, worlds::setup_worlds).chain(),
+            )
             .add_systems(OnExit(GamePhase::Worlds), worlds::despawn_worlds)
             .add_systems(OnEnter(GamePhase::CreateWorld), create_world::setup_create_world)
             .add_systems(OnExit(GamePhase::CreateWorld), create_world::despawn_create_world)

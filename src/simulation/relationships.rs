@@ -5,6 +5,7 @@
 //! social graph lives here.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::simulation::time::{GameTime, MAX_TICKS_PER_FRAME};
@@ -19,7 +20,7 @@ pub const AFFINITY_MAX: f32 = 100.0;
 pub const FAMILIARITY_MAX: f32 = 100.0;
 
 /// The directed-in-name-only link between two characters.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Relationship {
     /// How much the characters like each other, from -100.0 to 100.0.
     pub affinity: f32,
@@ -90,6 +91,23 @@ impl Relationships {
                 }
             })
             .collect()
+    }
+
+    /// Every tracked pair, for persistence.
+    pub fn entries(&self) -> Vec<((u32, u32), Relationship)> {
+        self.links
+            .iter()
+            .map(|(&key, &relationship)| (key, relationship))
+            .collect()
+    }
+
+    /// Rebuilds the graph from saved pairs.
+    pub fn from_entries(entries: impl IntoIterator<Item = ((u32, u32), Relationship)>) -> Self {
+        let mut links = HashMap::new();
+        for ((a, b), relationship) in entries {
+            links.insert(Self::key(a, b), relationship);
+        }
+        Self { links }
     }
 
     /// Decays every relationship toward neutral over `ticks` ticks.

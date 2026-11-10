@@ -6,6 +6,7 @@
 use bevy::prelude::*;
 
 use crate::dialogue::DialoguePlugin;
+use crate::infrastructure::persistence::PersistencePlugin;
 use crate::narrative::NarrativePlugin;
 use crate::presentation::PresentationPlugin;
 use crate::simulation::SimulationPlugin;
@@ -19,6 +20,7 @@ impl Plugin for SimulacrumPlugin {
             SimulationPlugin,
             NarrativePlugin,
             DialoguePlugin,
+            PersistencePlugin,
             PresentationPlugin,
         ));
     }

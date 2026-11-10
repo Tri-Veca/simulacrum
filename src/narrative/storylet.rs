@@ -10,7 +10,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use rand::Rng;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::characters::character::Character;
 use crate::characters::traits::CharacterTraits;
@@ -19,7 +19,7 @@ use crate::characters::traits::CharacterTraits;
 pub const STORYLET_DATA_DIR: &str = "data/storylets";
 
 /// A character's lightweight story seed.
-#[derive(Component, Debug, Clone)]
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Storylet {
     pub want: String,
     pub obstacle: String,

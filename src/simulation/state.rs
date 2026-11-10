@@ -2,9 +2,12 @@
 
 use bevy::prelude::*;
 use rand::Rng;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::characters::character::Character;
-use crate::characters::creation::CharacterConfig;
+use crate::characters::creation::{CharacterConfig, GameMode};
 use crate::characters::generation::{
     generate_population_with, GenerationRules, GENERATION_DATA_DIR,
 };
@@ -42,6 +45,79 @@ pub struct Population {
 /// pre-creator behaviour.
 #[derive(Resource, Debug, Clone)]
 pub struct PlayerCreation(pub CharacterConfig);
+
+/// Stable identity for the live world, created when the player confirms.
+///
+/// The id is filesystem-safe and the seed is the determinism root for quests
+/// and wording; both are persisted in the save header.
+#[derive(Resource, Debug, Clone)]
+pub struct WorldIdentity {
+    pub id: String,
+    pub name: String,
+    pub seed: u64,
+    pub region_id: String,
+    pub mode: GameMode,
+    /// Unix seconds when the world was created.
+    pub created_at: u64,
+}
+
+impl WorldIdentity {
+    /// Builds a fresh identity from the confirmed player config.
+    pub fn from_config(config: &CharacterConfig) -> Self {
+        let name = if config.name.trim().is_empty() {
+            "Unnamed".to_string()
+        } else {
+            config.name.trim().to_string()
+        };
+        let id = format!("{}-{}", slugify(&name), unix_millis());
+        Self {
+            seed: seed_from(&id),
+            id,
+            name,
+            region_id: config.region_id.clone(),
+            mode: config.mode,
+            created_at: unix_seconds(),
+        }
+    }
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+fn unix_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0)
+}
+
+/// Lowercase, dash-separated, filesystem-safe slug.
+fn slugify(name: &str) -> String {
+    let mut slug = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        "world".to_string()
+    } else {
+        slug
+    }
+}
+
+fn seed_from(id: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// Lifecycle phase of the world: the player picks from the main menu, authors a
 /// character, then the simulation runs.
@@ -84,6 +160,7 @@ pub fn handle_player_confirmed(
         if config.validate().is_err() {
             continue;
         }
+        commands.insert_resource(WorldIdentity::from_config(config));
         commands.insert_resource(PlayerCreation(config.clone()));
         next.set(GamePhase::Playing);
     }
@@ -300,5 +377,18 @@ mod tests {
             .cloned()
             .expect("the player exists");
         assert_eq!(player.background.career, 0.5);
+    }
+
+    #[test]
+    fn world_identity_is_filesystem_safe() {
+        let mut config = CharacterConfig::balanced();
+        config.name = "Test Player!".to_string();
+        let identity = WorldIdentity::from_config(&config);
+        assert_eq!(identity.name, "Test Player!");
+        assert!(identity.id.starts_with("test-player-"));
+        assert!(identity
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
     }
 }

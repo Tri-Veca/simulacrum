@@ -14,6 +14,19 @@ milestones in `ROADMAP.md`.
   loss, survival, found family, justice & vengeance, technology & humanity,
   altered reality, obsession), lenses, shapes, curves, beat types, slot types,
   cast roles, and outcomes — loaded and validated at startup.
+- **On-disk saving** (`infrastructure/persistence/`): a game directory tree
+  (`game_data/` by default, overridable with `SIMULACRUM_DATA_DIR`) with
+  `worlds/`, `PlayerCharacters/`, `screenshots/`, `memories/`, and `config/`.
+  Each world is a folder of `header.sim`, `player.sim`, `npc.sim`, and
+  `region.sim` (pretty JSON, atomic writes). The world auto-saves on leaving
+  Play and on app exit, and each created player character is stored under
+  `PlayerCharacters/`. Saves carry the player config/character/position, every
+  NPC's character/position/story seed, the clock, and the social graph; the
+  Worlds screen lists saved headers.
+- **Story seeds spawn with the population** (`narrative/storylet.rs`): seeds were
+  generated at `PostStartup` before the population existed; they now attach on
+  the first frame after spawn, so NPC saves and dialogue carry real wants,
+  obstacles, and secrets.
 
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added

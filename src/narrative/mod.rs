@@ -34,10 +34,12 @@ impl Plugin for NarrativePlugin {
             .init_resource::<InterestRules>()
             .init_resource::<director::DirectorSettings>()
             .init_resource::<Director>()
-            .add_systems(PostStartup, storylet::generate_story_seeds)
             .add_systems(
                 Update,
                 (
+                    // Seeds attach on the first frame after the population
+                    // spawns (the query only matches characters without one).
+                    storylet::generate_story_seeds,
                     interest::apply_interest_signals,
                     interest::update_interest,
                     director::update_director,
