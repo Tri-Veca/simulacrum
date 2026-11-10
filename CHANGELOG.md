@@ -48,6 +48,10 @@ milestones in `ROADMAP.md`.
   and each shoe mesh is re-skinned at load by copying the nearest body-foot
   vertex's skin weights, so the shoe deforms with the foot instead of lagging
   behind it and exposing the foot through the upper.
+- **In-game player shows every customization asset**
+  (`presentation/world/spawning.rs`): `apply_player_appearance` now re-applies
+  the mesh visibility every frame (like the creator preview) instead of once, so
+  hair/clothes/shoes that spawn after the first pass are hidden correctly.
 
 ### Changed
 

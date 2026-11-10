@@ -787,14 +787,7 @@ pub fn apply_player_appearance(
     mut visibilities: Query<&mut Visibility>,
     mut logged: Local<bool>,
     mut vis_logged: Local<bool>,
-    mut applied: Local<bool>,
 ) {
-    // The in-world appearance is fixed at spawn: apply it once the model and its
-    // scene are ready instead of walking the whole scene every frame.
-    if *applied {
-        return;
-    }
-
     let appearance = creation
         .as_ref()
         .map(|creation| creation.0.appearance.clone())
@@ -811,30 +804,22 @@ pub fn apply_player_appearance(
         *logged = true;
     }
 
-    let mut materials_applied = false;
     if let Some(handle) = &assets.gltf {
         if let Some(gltf) = gltf_assets.get(handle) {
             apply_customization_materials(&appearance, &catalog, gltf, &mut materials);
-            materials_applied = true;
         }
     }
 
-    let mut scene_ready = false;
+    // Apply every frame (like the creator preview): the scene can spawn or
+    // re-spawn after the first pass, and the visibility must follow it.
     for (root, mut transform) in &mut roots {
         transform.scale = scale;
         let (shown, hidden) =
             apply_mesh_visibility(&rules, root, &children, &names, &mut visibilities);
-        if shown + hidden > 0 {
-            scene_ready = true;
-        }
         if !*vis_logged && shown + hidden > 0 {
             info!("player mesh visibility: {shown} shown, {hidden} hidden");
             *vis_logged = true;
         }
-    }
-
-    if materials_applied && scene_ready {
-        *applied = true;
     }
 }
 
