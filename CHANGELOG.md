@@ -34,6 +34,16 @@ milestones in `ROADMAP.md`.
   without regenerating the population. Saves also carry each character's
   `CurrentAction`.
 
+### Fixed
+
+- **NPC barks are pure first-person speech** (`data/dialogue/barks.json`,
+  `infrastructure/llm/provider.rs`): removed third-person narration like
+  "{name} admits", "sighs", "mutters", and "stares" from the authored barks, and
+  strengthened the LLM system/instruction prompts to forbid action or tone beats.
+- **Opening chat with `E` no longer types `e`** (`presentation/ui/dialogue.rs`):
+  the keypress that opens the chat is swallowed for one frame via
+  `PlayerInput.just_opened`, so it never lands in the text box.
+
 ### Changed
 
 - **Locomotion reverted to the v0.5.0 feel** (`presentation/world/`): removed the

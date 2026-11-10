@@ -372,6 +372,10 @@ fn build_instruction(request: &BarkRequest) -> String {
     s.push_str(&format!(
         "The player just {trigger}. Respond in character.\n"
     ));
+    s.push_str(
+        "Speak only in first person, as spoken words. Never describe actions, \
+         gestures, or tone.\n",
+    );
 
     // Depth nudges: deeper conversations earn more disclosure (caricatures stay
     // shallow regardless).
@@ -428,12 +432,15 @@ fn build_system_message() -> String {
      fictional, or any meta concept, and never break character. Always speak as \
      the character in the first person; never narrate the player's actions or \
      the character's own in the third person. Do not add stage directions, \
-     labels, or framing. Never plan out loud or show internal reasoning. Never \
-     resolve contradictions. If a fact is not given, do not invent it: hold the \
-     gap with a surface answer or a redirect. Output only the spoken lines. \
-     Complete thoughts only. No sentence fragments. Never end a bubble \
-     mid-thought. Use em-dashes or ellipses for dramatic pauses. Never use \
-     isolated periods between words as pauses."
+     labels, or framing. Never write action or tone beats such as \"she sighs\", \
+     \"he admits\", \"they mutter\", or \"Name stares\"; output only the words \
+     the character says out loud, with no quotation marks around the whole line. \
+     Never plan out loud or show internal reasoning. Never resolve \
+     contradictions. If a fact is not given, do not invent it: hold the gap with \
+     a surface answer or a redirect. Output only the spoken lines. Complete \
+     thoughts only. No sentence fragments. Never end a bubble mid-thought. Use \
+     em-dashes or ellipses for dramatic pauses. Never use isolated periods \
+     between words as pauses."
         .to_string()
 }
 

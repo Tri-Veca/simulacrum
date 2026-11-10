@@ -360,6 +360,9 @@ pub struct PlayerInput {
     pub target: Option<u32>,
     pub text: String,
     pub send_pending: bool,
+    /// True on the frame the chat opens, so the keypress that opened it (`E`)
+    /// is not typed into the box.
+    pub just_opened: bool,
 }
 
 /// Marker for the contextual "Talk" prompt shown next to the selected NPC.
@@ -547,6 +550,7 @@ pub fn talk_key(
             input.active = true;
             input.target = Some(id);
             input.text.clear();
+            input.just_opened = true;
         }
     }
 }
@@ -574,6 +578,14 @@ pub fn chat_keyboard_input(
         return;
     }
 
+    // Swallow the frame the chat opened on so the `E` that opened it is not
+    // typed into the box.
+    if input.just_opened {
+        input.just_opened = false;
+        keyboard.clear();
+        return;
+    }
+
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
 
     for event in keyboard.read() {
@@ -590,6 +602,7 @@ pub fn chat_keyboard_input(
             Some(KeyCode::Escape) => {
                 input.active = false;
                 input.text.clear();
+                input.just_opened = false;
             }
             Some(key) => {
                 if input.text.chars().count() < 200 {
@@ -774,6 +787,34 @@ mod tests {
         let input = app.world.resource::<PlayerInput>();
         assert!(input.active);
         assert_eq!(input.target, Some(9));
+    }
+
+    #[test]
+    fn opening_the_chat_does_not_type_the_e_key() {
+        let mut app = App::new();
+        app.init_resource::<PlayerInput>()
+            .insert_resource(SelectedCharacter { id: Some(9) })
+            .init_resource::<Input<KeyCode>>()
+            .add_event::<KeyboardInput>()
+            .add_systems(Update, (talk_key, chat_keyboard_input));
+        app.world
+            .resource_mut::<Input<KeyCode>>()
+            .press(KeyCode::E);
+        app.world.send_event(KeyboardInput {
+            scan_code: 0,
+            key_code: Some(KeyCode::E),
+            state: ButtonState::Pressed,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+
+        let input = app.world.resource::<PlayerInput>();
+        assert!(input.active);
+        assert!(
+            input.text.is_empty(),
+            "the opening E was typed into the box: {:?}",
+            input.text
+        );
     }
 
     #[test]

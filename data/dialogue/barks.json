@@ -1,19 +1,19 @@
 {
   "greeting": [
-    "Hey. {name} here. {mood}, if you were wondering.",
+    "Hey. Good to see you.",
     "Oh — hello. Don't mind me.",
     "You again. I was just thinking about {want}.",
     "Hi. I'd chat, but {obstacle} is on my mind.",
     "Back already? Try not to make a fuss.",
-    "{name}. That's me. {goal} is the plan these days."
+    "I'm {name}. {goal} is the plan these days."
   ],
   "generic": [
-    "{name} sighs. \"I just want {want} — is that so much to ask?\"",
-    "\"It's {obstacle} again,\" {name} mutters to no one.",
-    "{name} glances around, then whispers, \"You didn't hear it from me, but {secret}.\"",
-    "\"Feeling {mood} today,\" {name} says. \"And there's always {goal} to worry about.\"",
-    "Some days {name} wonders whether {want} is even possible.",
-    "{name} stares at the ground. \"If only people knew about {secret}.\"",
-    "\"Don't tell anyone, but {obstacle} has been following me for years,\" {name} admits."
+    "I just want {want} — is that so much to ask?",
+    "It's {obstacle} again. I can't seem to shake it.",
+    "You didn't hear it from me, but {secret}.",
+    "Feeling {mood} today. And there's always {goal} to worry about.",
+    "Some days I wonder whether {want} is even possible.",
+    "If only people knew about {secret}.",
+    "Don't tell anyone, but {obstacle} has been following me for years."
   ]
 }
