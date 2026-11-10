@@ -6,6 +6,15 @@ milestones in `ROADMAP.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **Storylet scaffold design tables** (`data/storylets/scaffold.json`,
+  `narrative/scaffold.rs`): the finite lists a quest is rolled from — themes
+  (identity crisis, moral ambiguity, power structures, memory & time, grief &
+  loss, survival, found family, justice & vengeance, technology & humanity,
+  altered reality, obsession), lenses, shapes, curves, beat types, slot types,
+  cast roles, and outcomes — loaded and validated at startup.
+
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added
 

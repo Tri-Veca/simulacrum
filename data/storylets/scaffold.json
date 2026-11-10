@@ -1,0 +1,67 @@
+{
+  "themes": [
+    "Identity Crisis",
+    "Moral Ambiguity",
+    "Power Structures",
+    "Memory & Time",
+    "Grief & Loss",
+    "Survival",
+    "Found Family",
+    "Justice & Vengeance",
+    "Technology & Humanity",
+    "Altered Reality",
+    "Obsession"
+  ],
+  "lenses": [
+    "Sci-fi",
+    "Horror",
+    "Fantasy"
+  ],
+  "lens_candidates": [
+    "Mystery",
+    "Comedy of Errors",
+    "Romance",
+    "Drama"
+  ],
+  "shapes": [
+    "Find",
+    "Fetch",
+    "Follow",
+    "Deliver",
+    "Cover",
+    "Gauge",
+    "Mediate",
+    "Confront"
+  ],
+  "curves": [
+    "Front-fast, back-slow",
+    "Front-slow, back-fast",
+    "Slow",
+    "Fast"
+  ],
+  "beat_types": [
+    "Hook",
+    "Complication",
+    "Turn",
+    "Reveal",
+    "Choice",
+    "Resolution"
+  ],
+  "slot_types": [
+    "object",
+    "place",
+    "time",
+    "witness",
+    "sensory"
+  ],
+  "cast_roles": [
+    "giver",
+    "target",
+    "witness"
+  ],
+  "outcomes": [
+    "success",
+    "partial",
+    "fail"
+  ]
+}

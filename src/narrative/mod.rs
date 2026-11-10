@@ -6,6 +6,7 @@
 
 pub mod director;
 pub mod interest;
+pub mod scaffold;
 pub mod situation;
 pub mod storylet;
 
@@ -28,6 +29,7 @@ impl Plugin for NarrativePlugin {
         app.add_event::<NarrativeEvent>()
             .add_event::<InterestSignal>()
             .insert_resource(storylet::load_storylet_templates())
+            .insert_resource(scaffold::load_scaffold())
             .init_resource::<InterestMap>()
             .init_resource::<InterestRules>()
             .init_resource::<director::DirectorSettings>()
