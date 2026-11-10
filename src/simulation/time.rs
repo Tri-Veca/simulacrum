@@ -45,6 +45,15 @@ impl GameTime {
     pub fn resume(&mut self) {
         self.paused = false;
     }
+
+    /// Restores the clock from a save, clearing any pending accumulator.
+    pub fn restore(&mut self, tick: u64, elapsed_seconds: f64, seconds_per_tick: f32) {
+        self.tick = tick;
+        self.elapsed_seconds = elapsed_seconds;
+        self.seconds_per_tick = seconds_per_tick.max(f32::EPSILON);
+        self.accumulator = 0.0;
+        self.paused = false;
+    }
 }
 
 /// Advances the simulation clock from real frame time.

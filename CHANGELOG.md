@@ -27,6 +27,12 @@ milestones in `ROADMAP.md`.
   generated at `PostStartup` before the population existed; they now attach on
   the first frame after spawn, so NPC saves and dialogue carry real wants,
   obstacles, and secrets.
+- **World load/restore** (`infrastructure/persistence/`,
+  `presentation/ui/worlds.rs`): the Worlds screen's **Open** action now loads a
+  saved world and restores its player/NPC characters, positions, story seeds,
+  current actions, clock, social graph, and world identity, then enters Play
+  without regenerating the population. Saves also carry each character's
+  `CurrentAction`.
 
 ## [0.5.0] — 2026-11-05 — Character Creation & Life Loop
 ### Added

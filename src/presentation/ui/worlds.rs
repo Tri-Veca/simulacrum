@@ -3,10 +3,9 @@
 //! Worlds are saved on disk under `GameDirs::worlds`; this screen lists their
 //! headers and is presentation-only.
 
-use bevy::log::info;
 use bevy::prelude::*;
 
-use crate::infrastructure::persistence::GameDirs;
+use crate::infrastructure::persistence::{GameDirs, LoadWorldRequested};
 use crate::presentation::ui::design::{self, ButtonSize, UiArt, INK_MUTED};
 use crate::simulation::region::RegionRegistry;
 use crate::simulation::state::GamePhase;
@@ -155,6 +154,7 @@ pub fn despawn_worlds(mut commands: Commands, roots: Query<Entity, With<WorldsRo
 pub fn worlds_interaction(
     mut interactions: Query<(&Interaction, &WorldsAction), Changed<Interaction>>,
     list: Res<WorldList>,
+    mut load_requests: EventWriter<LoadWorldRequested>,
     mut next_phase: ResMut<NextState<GamePhase>>,
 ) {
     for (interaction, action) in &mut interactions {
@@ -163,10 +163,11 @@ pub fn worlds_interaction(
         }
         match action {
             WorldsAction::Back => next_phase.set(GamePhase::MainMenu),
-            // TODO: loading an existing world is not implemented yet.
             WorldsAction::Open(index) => {
                 if let Some(world) = list.worlds.get(*index) {
-                    info!("TODO: load world '{}' ({})", world.name, world.id);
+                    load_requests.send(LoadWorldRequested {
+                        world_id: world.id.clone(),
+                    });
                 }
             }
         }

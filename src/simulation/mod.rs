@@ -21,7 +21,7 @@ use crate::simulation::needs::NeedsRules;
 use crate::simulation::relationships::{RelationshipRules, Relationships};
 use crate::simulation::state::{
     load_character_traits, load_generation_rules, load_location_registry, load_region_registry,
-    GamePhase, PlayerConfirmed, Population, PopulationConfig,
+    GamePhase, PlayerConfirmed, Population, PopulationConfig, SkipPopulationSpawn,
 };
 use crate::simulation::time::GameTime;
 
@@ -39,6 +39,7 @@ impl Plugin for SimulationPlugin {
             .init_resource::<GameTime>()
             .init_resource::<PopulationConfig>()
             .init_resource::<Population>()
+            .init_resource::<SkipPopulationSpawn>()
             .init_resource::<Relationships>()
             .init_resource::<RelationshipRules>()
             .init_resource::<ActionRules>()

@@ -20,9 +20,12 @@ use bevy::prelude::*;
 use crate::characters::character::Character;
 use crate::characters::creation::CharacterConfig;
 use crate::narrative::storylet::Storylet;
+use crate::simulation::actions::CurrentAction;
 use crate::simulation::movement::Position;
-use crate::simulation::relationships::Relationships;
-use crate::simulation::state::{GamePhase, PlayerConfirmed, PlayerCreation, WorldIdentity};
+use crate::simulation::relationships::{Relationship, Relationships};
+use crate::simulation::state::{
+    GamePhase, PlayerConfirmed, PlayerCreation, Population, SkipPopulationSpawn, WorldIdentity,
+};
 use crate::simulation::time::GameTime;
 
 /// Creates the game directory tree, saves on leaving a world, and stores each
@@ -37,13 +40,116 @@ impl Plugin for PersistencePlugin {
         }
 
         app.insert_resource(dirs)
+            .add_event::<LoadWorldRequested>()
             .add_systems(
                 OnExit(GamePhase::Playing),
                 save_world_on_exit.before(crate::simulation::state::despawn_population),
             )
-            .add_systems(Update, save_created_character)
+            .add_systems(Update, (save_created_character, handle_load_requests))
             // Covers quitting straight from the pause menu (no state exit).
             .add_systems(Last, save_on_app_exit);
+    }
+}
+
+/// Requests loading a saved world from the Worlds screen.
+#[derive(Event, Debug, Clone)]
+pub struct LoadWorldRequested {
+    pub world_id: String,
+}
+
+/// Loads a saved world, restores its state, and enters `Playing`.
+///
+/// The population is spawned here; `SkipPopulationSpawn` stops the normal
+/// `OnEnter(Playing)` spawner from generating a second set.
+fn handle_load_requests(
+    mut requests: EventReader<LoadWorldRequested>,
+    dirs: Res<GameDirs>,
+    mut commands: Commands,
+    mut next: ResMut<NextState<GamePhase>>,
+    mut skip: ResMut<SkipPopulationSpawn>,
+    existing: Query<Entity, With<Character>>,
+) {
+    for request in requests.read() {
+        let save = match load_world(&dirs, &request.world_id) {
+            Ok(save) => save,
+            Err(err) => {
+                bevy::log::warn!("failed to load world '{}': {err}", request.world_id);
+                continue;
+            }
+        };
+
+        // Replace any live population.
+        for entity in &existing {
+            commands.entity(entity).despawn_recursive();
+        }
+
+        commands.insert_resource(PlayerCreation(save.player.config.clone()));
+        commands.insert_resource(WorldIdentity {
+            id: save.header.world_id.clone(),
+            name: save.header.world_name.clone(),
+            seed: save.header.world_seed,
+            region_id: save.header.region_id.clone(),
+            mode: save.header.mode,
+            created_at: save.header.created_at,
+        });
+
+        let mut game_time = GameTime::default();
+        game_time.restore(
+            save.region.tick,
+            save.region.elapsed_seconds,
+            save.region.seconds_per_tick,
+        );
+        commands.insert_resource(game_time);
+
+        let relationships = Relationships::from_entries(
+            save.region
+                .relationships
+                .iter()
+                .map(|entry| {
+                    (
+                        (entry.a, entry.b),
+                        Relationship {
+                            affinity: entry.affinity,
+                            familiarity: entry.familiarity,
+                        },
+                    )
+                }),
+        );
+        commands.insert_resource(relationships);
+
+        let mut ids = Vec::with_capacity(save.npcs.len() + 1);
+        ids.push(save.player.character.id);
+
+        {
+            let mut player = commands.spawn((
+                save.player.character.clone(),
+                save.player.position,
+                save.player.action,
+            ));
+            if let Some(storylet) = &save.player.storylet {
+                player.insert(storylet.clone());
+            }
+        }
+
+        for npc in &save.npcs {
+            ids.push(npc.character.id);
+            let mut entity = commands.spawn((
+                npc.character.clone(),
+                npc.position,
+                npc.action,
+            ));
+            if let Some(storylet) = &npc.storylet {
+                entity.insert(storylet.clone());
+            }
+        }
+
+        commands.insert_resource(Population { ids });
+        skip.0 = true;
+        next.set(GamePhase::Playing);
+        info!(
+            "loading world '{}' ({} characters)",
+            save.header.world_name, save.header.character_count
+        );
     }
 }
 
@@ -54,7 +160,7 @@ fn save_world_on_exit(
     creation: Option<Res<PlayerCreation>>,
     game_time: Res<GameTime>,
     relationships: Res<Relationships>,
-    characters: Query<(&Character, &Position, Option<&Storylet>)>,
+    characters: Query<(&Character, &Position, Option<&Storylet>, Option<&CurrentAction>)>,
 ) {
     write_live_world(
         &dirs,
@@ -74,7 +180,7 @@ fn save_on_app_exit(
     creation: Option<Res<PlayerCreation>>,
     game_time: Res<GameTime>,
     relationships: Res<Relationships>,
-    characters: Query<(&Character, &Position, Option<&Storylet>)>,
+    characters: Query<(&Character, &Position, Option<&Storylet>, Option<&CurrentAction>)>,
 ) {
     if exits.read().next().is_none() {
         return;
@@ -95,13 +201,18 @@ fn write_live_world(
     creation: Option<&PlayerCreation>,
     game_time: &GameTime,
     relationships: &Relationships,
-    characters: &Query<(&Character, &Position, Option<&Storylet>)>,
+    characters: &Query<(&Character, &Position, Option<&Storylet>, Option<&CurrentAction>)>,
 ) {
     let (Some(identity), Some(creation)) = (identity, creation) else {
         return;
     };
 
-    let rows: Vec<(&Character, &Position, Option<&Storylet>)> = characters.iter().collect();
+    let rows: Vec<(
+        &Character,
+        &Position,
+        Option<&Storylet>,
+        Option<&CurrentAction>,
+    )> = characters.iter().collect();
     let world = capture_world(identity, &creation.0, game_time, relationships, &rows);
 
     match save_world(dirs, &world) {
@@ -232,6 +343,34 @@ mod tests {
         let characters = list_player_characters(&dirs).expect("list characters");
         assert_eq!(characters.len(), 1);
         assert_eq!(characters[0].config.name, "E2E Player");
+
+        // Re-open the saved world: it should restore, not regenerate.
+        let saved_player_position = world.player.position;
+        let saved_npc_count = world.npcs.len();
+        app.world.send_event(LoadWorldRequested {
+            world_id: headers[0].world_id.clone(),
+        });
+        for _ in 0..8 {
+            app.update();
+        }
+
+        assert!(matches!(
+            app.world.resource::<State<GamePhase>>().get(),
+            GamePhase::Playing
+        ));
+        let restored: Vec<(u32, Position)> = app
+            .world
+            .query::<(&Character, &Position)>()
+            .iter(&app.world)
+            .map(|(character, position)| (character.id, *position))
+            .collect();
+        assert_eq!(restored.len(), saved_npc_count + 1);
+        let restored_player = restored
+            .iter()
+            .find(|(id, _)| *id == 0)
+            .map(|(_, position)| *position)
+            .expect("restored player");
+        assert_eq!(restored_player, saved_player_position);
 
         std::env::remove_var("SIMULACRUM_DATA_DIR");
         let _ = std::fs::remove_dir_all(&root);

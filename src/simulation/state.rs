@@ -38,6 +38,11 @@ pub struct Population {
     pub ids: Vec<u32>,
 }
 
+/// Set when a loaded world has already spawned its population, so the normal
+/// `OnEnter(Playing)` spawner does not generate a second one.
+#[derive(Resource, Debug, Default)]
+pub struct SkipPopulationSpawn(pub bool);
+
 /// The player's authored creation choices.
 ///
 /// Inserted by the creator UI when the player confirms. When absent, the
@@ -235,8 +240,15 @@ pub fn spawn_population(
     regions: Res<RegionRegistry>,
     creation: Option<Res<PlayerCreation>>,
     mut population: ResMut<Population>,
+    mut skip: ResMut<SkipPopulationSpawn>,
     existing: Query<Entity, With<Character>>,
 ) {
+    // A loaded world has already spawned its population from the save.
+    if skip.0 {
+        skip.0 = false;
+        return;
+    }
+
     // Re-entering Playing must replace the population, never duplicate it.
     for entity in &existing {
         commands.entity(entity).despawn_recursive();

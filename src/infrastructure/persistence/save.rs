@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::characters::character::Character;
 use crate::characters::creation::{CharacterConfig, GameMode};
 use crate::narrative::storylet::Storylet;
+use crate::simulation::actions::CurrentAction;
 use crate::simulation::movement::Position;
 use crate::simulation::relationships::Relationships;
 use crate::simulation::state::WorldIdentity;
@@ -63,6 +64,10 @@ pub struct PlayerSave {
     pub config: CharacterConfig,
     pub character: Character,
     pub position: Position,
+    #[serde(default)]
+    pub storylet: Option<Storylet>,
+    #[serde(default)]
+    pub action: CurrentAction,
 }
 
 /// One NPC's slice of a world.
@@ -71,6 +76,8 @@ pub struct NpcSave {
     pub character: Character,
     pub position: Position,
     pub storylet: Option<Storylet>,
+    #[serde(default)]
+    pub action: CurrentAction,
 }
 
 /// One saved social-graph edge.
@@ -160,27 +167,31 @@ pub fn capture_world(
     creation: &CharacterConfig,
     game_time: &GameTime,
     relationships: &Relationships,
-    characters: &[(&Character, &Position, Option<&Storylet>)],
+    characters: &[(&Character, &Position, Option<&Storylet>, Option<&CurrentAction>)],
 ) -> WorldSave {
     let mut player = None;
     let mut npcs = Vec::new();
 
-    for (character, position, storylet) in characters {
+    for (character, position, storylet, action) in characters {
         let character: &Character = *character;
         let position: &Position = *position;
         let storylet: Option<&Storylet> = *storylet;
+        let action: CurrentAction = action.copied().unwrap_or_default();
 
         if character.id == 0 {
             player = Some(PlayerSave {
                 config: creation.clone(),
                 character: character.to_owned(),
                 position: *position,
+                storylet: storylet.cloned(),
+                action,
             });
         } else {
             npcs.push(NpcSave {
                 character: character.to_owned(),
                 position: *position,
                 storylet: storylet.cloned(),
+                action,
             });
         }
     }
@@ -435,16 +446,37 @@ mod tests {
         let npc = npc(1);
         let player_position = Position::new(1.0, 0.0, 2.0);
         let npc_position = Position::new(3.0, 0.0, 4.0);
-        let storylet = Storylet {
+        let player_storylet = Storylet {
+            want: "a quiet life".to_string(),
+            obstacle: "a secret debt".to_string(),
+            secret: "an old rival".to_string(),
+            links: vec![1],
+        };
+        let npc_storylet = Storylet {
             want: "to be taken seriously".to_string(),
             obstacle: "a lie".to_string(),
             secret: "a hidden rival".to_string(),
             links: vec![0],
         };
+        let player_action = CurrentAction::default();
+        let npc_action = CurrentAction {
+            action: crate::simulation::actions::Action::Work,
+            remaining_ticks: 2,
+        };
 
-        let rows: Vec<(&Character, &Position, Option<&Storylet>)> = vec![
-            (&player, &player_position, None),
-            (&npc, &npc_position, Some(&storylet)),
+        let rows: Vec<(
+            &Character,
+            &Position,
+            Option<&Storylet>,
+            Option<&CurrentAction>,
+        )> = vec![
+            (
+                &player,
+                &player_position,
+                Some(&player_storylet),
+                Some(&player_action),
+            ),
+            (&npc, &npc_position, Some(&npc_storylet), Some(&npc_action)),
         ];
 
         let mut game_time = GameTime::default();

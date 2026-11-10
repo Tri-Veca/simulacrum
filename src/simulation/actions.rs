@@ -5,6 +5,7 @@
 //! state happen here.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::characters::character::{Character, HEALTH_MAX};
 use crate::simulation::relationships::Relationships;
@@ -12,7 +13,7 @@ use crate::simulation::state::Population;
 use crate::simulation::time::{GameTime, MAX_TICKS_PER_FRAME};
 
 /// Something a character can be doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     Idle,
     Rest,
@@ -46,7 +47,7 @@ impl Action {
 }
 
 /// The action a character is currently performing.
-#[derive(Component, Debug, Clone, Copy)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CurrentAction {
     pub action: Action,
     pub remaining_ticks: u64,
