@@ -5,8 +5,9 @@
 //! simulation owns; this module never creates or mutates character data.
 
 use bevy::animation::RepeatAnimation;
-use bevy::gltf::Gltf;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::prelude::*;
+use bevy::render::mesh::VertexAttributeValues;
 use rand::Rng;
 
 use crate::characters::character::{Character, CharacterKind};
@@ -550,6 +551,96 @@ pub fn configure_player_model_materials(
     };
     configure_human_materials(&mut materials, gltf);
     assets.configured = true;
+}
+
+/// Widens the shoe meshes once so the body foot is less likely to poke through.
+///
+/// The shared model's shoes are separate shells around the body's feet; on the
+/// default body the toes sit slightly outside the shoe upper. Expanding each
+/// shoe mesh around its own sole gives the foot more clearance without editing
+/// the GLB.
+pub fn widen_shoe_meshes(
+    assets: Res<PlayerModelAssets>,
+    gltf_assets: Res<Assets<Gltf>>,
+    nodes: Res<Assets<GltfNode>>,
+    gltf_meshes: Res<Assets<GltfMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut done: Local<bool>,
+) {
+    if *done {
+        return;
+    }
+    let Some(handle) = &assets.gltf else {
+        return;
+    };
+    let Some(gltf) = gltf_assets.get(handle) else {
+        return;
+    };
+
+    let mut expanded_any = false;
+    for (name, node_handle) in &gltf.named_nodes {
+        if !name.to_ascii_lowercase().contains("shoe") {
+            continue;
+        }
+        let Some(node) = nodes.get(node_handle) else {
+            continue;
+        };
+        let Some(mesh_handle) = &node.mesh else {
+            continue;
+        };
+        let Some(gltf_mesh) = gltf_meshes.get(mesh_handle) else {
+            continue;
+        };
+        for primitive in &gltf_mesh.primitives {
+            if let Some(mesh) = meshes.get_mut(&primitive.mesh) {
+                if expand_shoe_mesh(mesh) {
+                    expanded_any = true;
+                }
+            }
+        }
+    }
+
+    if expanded_any {
+        *done = true;
+    }
+}
+
+/// Expands a shoe mesh by a few percent, anchored at its lowest point so the
+/// sole stays on the ground while the upper clears the foot.
+fn expand_shoe_mesh(mesh: &mut Mesh) -> bool {
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return false;
+    };
+    if positions.is_empty() {
+        return false;
+    }
+
+    let mut min_y = f32::INFINITY;
+    let mut centroid = Vec3::ZERO;
+    for position in positions {
+        min_y = min_y.min(position[1]);
+        centroid += Vec3::from(*position);
+    }
+    centroid /= positions.len() as f32;
+
+    const WIDEN: f32 = 1.06;
+    let widened: Vec<[f32; 3]> = positions
+        .iter()
+        .map(|position| {
+            let position = Vec3::from(*position);
+            let widened = Vec3::new(
+                centroid.x + (position.x - centroid.x) * WIDEN,
+                min_y + (position.y - min_y) * WIDEN,
+                centroid.z + (position.z - centroid.z) * WIDEN,
+            );
+            [widened.x, widened.y, widened.z]
+        })
+        .collect();
+
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, widened);
+    true
 }
 
 /// Spawns the full character model as the player's visual (instead of a capsule).

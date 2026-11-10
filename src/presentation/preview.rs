@@ -541,8 +541,15 @@ pub fn configure_human_materials(materials: &mut Assets<StandardMaterial>, gltf:
         ]
         .iter()
         .any(|keyword| lower.contains(keyword));
+        let is_shoe = lower.contains("shoe");
         if is_cutout {
             material.alpha_mode = AlphaMode::Mask(0.5);
+            material.cull_mode = None;
+        } else if is_shoe {
+            // Shoes are separate shells around the body's feet. Keep them
+            // opaque and double-sided so the interior/sole openings don't
+            // vanish and read as holes.
+            material.alpha_mode = AlphaMode::Opaque;
             material.cull_mode = None;
         } else {
             material.alpha_mode = AlphaMode::Opaque;
